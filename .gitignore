@@ -1,0 +1,4 @@
+*.exe
+*.o
+*.out
+veri/tmp_*.csv

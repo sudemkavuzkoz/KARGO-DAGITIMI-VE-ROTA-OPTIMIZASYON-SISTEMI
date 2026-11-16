@@ -1,0 +1,176 @@
+@startuml KargoDagitimSistemiUML
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+skinparam packageStyle rectangle
+
+title BLG203 Veri Yapilari - Kargo Dagitim ve Rota Optimizasyon Sistemi\nBaslangic UML Sinif Diyagrami - Ara Surum v0.5 (Sudem Kavuzkoz - 241201023)
+
+interface IRaporlanabilir <<interface>> {
+  + raporTurAdi(nesne: const void*) : const char*
+  + ozetRaporYazdir(nesne: const void*) : void
+  + detayliRaporYazdir(nesne: const void*) : void
+  + csvSatirOlustur(nesne: const void*, tampon: char*, boyut: size_t) : int
+}
+
+abstract class Kargo <<abstract>> {
+  # vptr : const KargoVTable*
+  # raporArayuzu : IRaporlanabilir
+  - takipNo : char[24]
+  - gonderici : char[64]
+  - alici : char[64]
+  - kaynakSehir : char[48]
+  - hedefSehir : char[48]
+  - agirlikKg : double
+  - mesafeKm : double
+  - oncelik : OncelikSeviyesi
+  - durum : KargoDurumu
+  - tip : KargoTipi
+  - kayitSirasi : unsigned long
+  # kargoBaseInit(...) : void
+  + {abstract} ucretHesapla() : double
+  + {abstract} teslimSuresiHesapla() : int
+  + {abstract} tipAdiGetir() : const char*
+  + {abstract} ozelBilgiYazdir() : void
+  + {abstract} yokEt() : void
+}
+
+class StandartKargo {
+  - base : Kargo
+  - sigortaliMi : int
+  + standartKargoOlustur(...) : Kargo*
+  + ucretHesapla() : double
+  + teslimSuresiHesapla() : int
+  + tipAdiGetir() : const char*
+  + ozelBilgiYazdir() : void
+  + yokEt() : void
+}
+
+class EkspresKargo {
+  - base : Kargo
+  - hizKatsayisi : double
+  - maxSaatGarantisi : int
+  + ekspresKargoOlustur(...) : Kargo*
+  + ucretHesapla() : double
+  + teslimSuresiHesapla() : int
+  + tipAdiGetir() : const char*
+  + ozelBilgiYazdir() : void
+  + yokEt() : void
+}
+
+class ListeDugum {
+  + veri : Kargo*
+  + onceki : ListeDugum*
+  + sonraki : ListeDugum*
+}
+
+class BagliListe {
+  - bas : ListeDugum*
+  - son : ListeDugum*
+  + boyut : size_t
+  + bagliListeOlustur() : BagliListe*
+  + bagliListeEkleSona(k: Kargo*) : int
+  + bagliListeAra(takipNo: const char*) : Kargo*
+  + bagliListeSil(takipNo: const char*, yokEt: int) : int
+  + bagliListeYazdir(limit: size_t) : void
+  + bagliListeYokEt(yokEt: int) : void
+}
+
+class HashDugum {
+  + veri : Kargo*
+  + sonraki : HashDugum*
+}
+
+class HashTablosu {
+  - kovalar : HashDugum**
+  - kapasite : size_t
+  - elemanSayisi : size_t
+  - cakismaSayisi : size_t
+  + hashOlustur(kapasite: size_t) : HashTablosu*
+  + hashEkle(k: Kargo*) : int
+  + hashAra(takipNo: const char*) : Kargo*
+  + hashSil(takipNo: const char*) : int
+  + hashDolulukOrani() : double
+  + hashIstatistikYazdir() : void
+  + hashYokEt() : void
+}
+
+class OncelikKuyrugu {
+  - dizi : Kargo**
+  - boyut : size_t
+  - kapasite : size_t
+  + heapOlustur(kapasite: size_t) : OncelikKuyrugu*
+  + heapEkle(k: Kargo*) : int
+  + heapEnOncelikliGor() : Kargo*
+  + heapEnOncelikliCikar() : Kargo*
+  + heapAra(takipNo: const char*) : Kargo*
+  + heapSil(takipNo: const char*) : int
+  + heapYokEt() : void
+}
+
+class Kenar {
+  + hedef : SehirDugumu*
+  + mesafeKm : double
+  + sonraki : Kenar*
+}
+
+class SehirDugumu {
+  + id : int
+  + ad : char[48]
+  + komsuBasi : Kenar*
+  + sonraki : SehirDugumu*
+}
+
+class SehirGrafi {
+  - sehirBasi : SehirDugumu*
+  + sehirSayisi : size_t
+  + kenarSayisi : size_t
+  - raporArayuzu : IRaporlanabilir
+  + grafOlustur() : SehirGrafi*
+  + grafSehirEkle(ad: const char*) : SehirDugumu*
+  + grafSehirSil(ad: const char*) : int
+  + grafRotaEkle(s1, s2, km, cift) : int
+  + grafRotaAra(s1, s2) : Kenar*
+  + grafRotaSil(s1, s2, cift) : int
+  + grafYokEt() : void
+}
+
+class KargoSistemi {
+  - kargoListesi : BagliListe*
+  - hashTablosu : HashTablosu*
+  - oncelikKuyrugu : OncelikKuyrugu*
+  - graf : SehirGrafi*
+  - sonrakiKayitSirasi : unsigned long
+  + sistemOlustur(...) : KargoSistemi*
+  + sistemCalistir() : void
+  + sistemYokEt() : void
+}
+
+class DosyaIslemleri <<module>> {
+  + dosyaRotalariYukle(yol, graf) : int
+  + dosyaKargolariYukle(yol, liste, ht, pq) : int
+}
+
+IRaporlanabilir <|.. Kargo
+IRaporlanabilir <|.. SehirGrafi
+Kargo <|-- StandartKargo
+Kargo <|-- EkspresKargo
+
+BagliListe "1" *-- "0..*" ListeDugum
+ListeDugum "0..*" o-- "1" Kargo
+
+HashTablosu "1" *-- "0..*" HashDugum
+HashDugum "0..*" o-- "1" Kargo
+
+OncelikKuyrugu "1" o-- "0..*" Kargo
+
+SehirGrafi "1" *-- "0..*" SehirDugumu
+SehirDugumu "1" *-- "0..*" Kenar
+
+KargoSistemi "1" *-- "1" BagliListe
+KargoSistemi "1" *-- "1" HashTablosu
+KargoSistemi "1" *-- "1" OncelikKuyrugu
+KargoSistemi "1" *-- "1" SehirGrafi
+KargoSistemi ..> DosyaIslemleri : kullanir
+
+@enduml
