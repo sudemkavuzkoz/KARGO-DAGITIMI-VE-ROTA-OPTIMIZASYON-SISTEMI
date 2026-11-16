@@ -30,11 +30,24 @@ Projede seçilen her veri yapısı sistemde gerçek bir görevi yerine getirmek 
 | Min-Heap Öncelik Kuyruğu<br>(oncelik_kuyrugu.h / .c) | Acil, yüksek ve normal öncelikli kargoları dağıtım sırasına sokar. | Ekleme O(log n), tepe okuma O(1), çıkarma O(log n), arama, silme, ağaç çizimi | Çıkarılan kargoya en kısa rota atama |
 | Ağırlıklı Graf<br>(graf.h / .c) | Şehir düğümlerini ve mesafe kenarlarını komşuluk listesiyle tutar. | Şehir ekleme/arama/silme, rota ekleme/arama/silme, ağı yazdırma | Dijkstra en kısa yol ve MST (Prim/Kruskal) |
 
-Bölüm 3 gereksinimleri doğrultusunda Kargo yapısı soyut sınıf olarak kurgulanmış (vtable ve korumalı temel kurucu kargo_base_init üzerinden), bundan StandartKargo ve EkspresKargo alt sınıfları türetilmiştir. Ücret ve teslim süresi metotları alt sınıflarda ezilmektedir. Raporlama işlemleri için tanımlanan IRaporlanabilir arayüzü hem Kargo hiyerarşisinde hem SehirGrafi yapısında uygulanmıştır. Açılışta veri/rotalar.csv ve veri/kargolar.csv (30 örnek kayıt) okunmakta, dosya bulunamadığında program çökmeden uyarı mesajı vermektedir. Final aşamasında ek puan kapsamında alıcı ve şehir adına göre hızlı önek araması için Trie / AVL ağacı da eklenecektir.
+---
+
+## 3. Bölüm 3 Teknik Gereksinimlerinin Ara Sürüm Durumu
+
+Final aşamasında ek puan kapsamında alıcı ve şehir adına göre hızlı önek araması için Trie / AVL ağacı da eklenecektir. Bölüm 3 kapsamındaki zorunlu teknik gereksinimlerin mevcut ara sürüm kodundaki karşılıkları ve ilerleme durumları aşağıda özetlenmiştir:
+
+| # | Gereksinim | Projedeki Gerçek Uygulama | Ara Sürüm Durumu |
+| :--- | :--- | :--- | :--- |
+| 1 | Kalıtım<br>(super + override) | kargo.h / kargo.c: StandartKargo ve EkspresKargo ilk üye olarak Kargo base; taşır; kurucularında kargo_base_init (super) çağırır ve ucret_hesapla, teslim_suresi_hesapla, tip_adi_getir, ozel_bilgi_yazdir, yok_et metotlarını ezer. | Tamamlandı (Aktif) |
+| 2 | Çok Biçimlilik<br>(Polymorphism) | bagli_liste.h / sistem.c: Veri yapıları üst sınıf türünden Kargo* tutar; kargo_ucret_hesapla ve kargo_teslim_suresi_hesapla çağrıları çalışma zamanında alt türe göre farklı sonuç verir. | Tamamlandı (Aktif) |
+| 3 | Soyut Sınıf<br>(Abstract Class) | kargo.h / kargo.c: Kargo doğrudan oluşturulamaz (yalnızca alt sınıflar kargo_base_init çağırır) ve KargoVTable içinde soyut metotlar tanımlar. | Tamamlandı (Aktif) |
+| 4 | Arayüz<br>(Interface) | arayuz.h / arayuz.c: IRaporlanabilir arayüzü hem Kargo hiyerarşisi hem de SehirGrafi (graf.c) tarafından uygulanır. | Tamamlandı (Aktif) |
+| 5 | Dosya Okuma /<br>Yazma | dosya_islemleri.c: Açılışta veri/rotalar.csv ve veri/kargolar.csv okunur; dosya bulunamazsa program çökmeden anlamlı uyarı verir. Kapanışta güncel CSV yazma Final planındadır. | Okuma + Hata Koruması Aktif<br>(Yazma Final planında) |
+| 6 | UML Sınıf<br>Diyagramı | docs/uml_sinif_diyagrami.puml: Tüm yapılar, alanlar, metotlar, erişim belirleyicileri (+, -, #) ve ilişkiler ara sürüm koduyla uyumlu çizilmiştir (Final koduyla güncellenecektir). | Tamamlandı (Aktif) |
 
 ---
 
-## 3. İlk Sürüm Test, Görselleştirme ve Çalışma Çıktıları
+## 4. İlk Sürüm Test, Görselleştirme ve Çalışma Çıktıları
 
 Program GCC 16.2.0 derleyicisiyle -std=c99 -Wall -Wextra -Werror -pedantic -O2 bayrakları kullanılarak hatasız derlenmiştir. Oluşturulan test_birim.c dosyası 5 test paketinin tamamını geçmiştir. Aşağıda otomatik birim testi ile Hash zincirleme ve Min-Heap ağaç görselleştirmesini de içeren örnek konsol çalışma çıktısı yer almaktadır:
 
@@ -140,7 +153,7 @@ Seciminiz: Program sonlandiriliyor. Tum dinamik bellek temizleniyor...
 
 ---
 
-## 4. Kalan İşler ve İş Bölümü Planı
+## 5. Kalan İşler ve İş Bölümü Planı
 
 Proje bireysel çalışma olarak yürütülmektedir. Aşağıdaki tabloda ara teslim sonrası final teslimine (18/12/2026) kadar kalan tüm işler, Bölüm 7 ek puan çalışmaları ve Bölüm 10 teslim kontrol listesi adımları planlanmıştır:
 
@@ -155,7 +168,7 @@ Proje bireysel çalışma olarak yürütülmektedir. Aşağıdaki tabloda ara te
 
 ---
 
-## 5. Yapay Zekâ Kullanım Beyanı
+## 6. Yapay Zekâ Kullanım Beyanı
 
 Yönergenin 8. ve 10. bölümleri gereğince; bu ara sürüm aşamasında yapay zekâ araçlarından yalnızca C dilinde modüler mimari tasarımı (vtable/interface yapısı), derleyici uyarılarının giderilmesi, test senaryolarının kurgulanması ve ara rapor düzenlemesi konularında fikir ve hata ayıklama desteği alınmıştır. Tüm veri yapıları sıfırdan uygulanmış, derlenmiş ve birim testleriyle öğrenci tarafından doğrulanmıştır.
 
