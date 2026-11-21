@@ -24,15 +24,19 @@ static void kargo_rapor_detayli(const void *nesne) {
 
 static int kargo_rapor_csv_satir(const void *nesne, char *tampon, size_t boyut) {
     const Kargo *k = (const Kargo *)nesne;
+    char ek_alan[64] = ",0,0";
     int yazilan;
 
     if (k == NULL || tampon == NULL || boyut == 0) {
         return 0;
     }
 
-    /* Ara surumde temel ortak CSV ozeti uretilir; alt sinif detay alanlari Final surumde eklenecektir */
+    if (k->vptr != NULL && k->vptr->csv_ek_alan_yaz != NULL) {
+        k->vptr->csv_ek_alan_yaz(k, ek_alan, sizeof(ek_alan));
+    }
+
     yazilan = snprintf(tampon, boyut,
-                       "%s,%d,%s,%s,%s,%s,%.2f,%.2f,%d,%d",
+                       "%s,%d,%s,%s,%s,%s,%.2f,%.2f,%d,%d%s",
                        k->takip_no,
                        (int)k->tip,
                        k->gonderici,
@@ -42,7 +46,8 @@ static int kargo_rapor_csv_satir(const void *nesne, char *tampon, size_t boyut) 
                        k->agirlik_kg,
                        k->mesafe_km,
                        (int)k->oncelik,
-                       (int)k->durum);
+                       (int)k->durum,
+                       ek_alan);
     return (yazilan > 0 && (size_t)yazilan < boyut) ? 1 : 0;
 }
 
@@ -115,6 +120,11 @@ static void standart_ozel_bilgi_yazdir(const Kargo *self) {
     printf("  Sigorta Durumu  : %s\n", sk->sigortali_mi ? "Sigortali (+25.00 TL)" : "Sigortasiz");
 }
 
+static int standart_csv_ek_alan(const Kargo *self, char *tampon, size_t boyut) {
+    const StandartKargo *sk = (const StandartKargo *)self;
+    return snprintf(tampon, boyut, ",%d,0", sk->sigortali_mi) > 0;
+}
+
 static void standart_yok_et(Kargo *self) {
     free((StandartKargo *)self);
 }
@@ -124,6 +134,7 @@ static const KargoVTable STANDART_KARGO_VTABLE = {
     standart_teslim_suresi_hesapla,
     standart_tip_adi,
     standart_ozel_bilgi_yazdir,
+    standart_csv_ek_alan,
     standart_yok_et
 };
 
@@ -180,6 +191,11 @@ static void ekspres_ozel_bilgi_yazdir(const Kargo *self) {
            ek->hiz_katsayisi, ek->max_saat_garantisi);
 }
 
+static int ekspres_csv_ek_alan(const Kargo *self, char *tampon, size_t boyut) {
+    const EkspresKargo *ek = (const EkspresKargo *)self;
+    return snprintf(tampon, boyut, ",%.2f,%d", ek->hiz_katsayisi, ek->max_saat_garantisi) > 0;
+}
+
 static void ekspres_yok_et(Kargo *self) {
     free((EkspresKargo *)self);
 }
@@ -189,6 +205,7 @@ static const KargoVTable EKSPRES_KARGO_VTABLE = {
     ekspres_teslim_suresi_hesapla,
     ekspres_tip_adi,
     ekspres_ozel_bilgi_yazdir,
+    ekspres_csv_ek_alan,
     ekspres_yok_et
 };
 
@@ -213,6 +230,79 @@ Kargo *ekspres_kargo_olustur(const char *takip_no,
                     agirlik_kg, mesafe_km, oncelik, durum, kayit_sirasi);
     nesne->hiz_katsayisi = hiz_katsayisi > 1.0 ? hiz_katsayisi : 1.5;
     nesne->max_saat_garantisi = max_saat_garantisi > 0 ? max_saat_garantisi : 24;
+    return &nesne->base;
+}
+
+/* =========================================================================
+ * Alt Sinif 3: KirilabilirKargo (Metot Ezme / Override)
+ * ========================================================================= */
+
+static double kirilabilir_ucret_hesapla(const Kargo *self) {
+    const KirilabilirKargo *kk = (const KirilabilirKargo *)self;
+    double koruma_bedeli = 45.0 + (kk->kirilganlik_derecesi * 15.0) +
+                           (kk->ozel_paketleme_mi ? 40.0 : 0.0);
+    return koruma_bedeli + (self->agirlik_kg * 14.0) + (self->mesafe_km * 0.20);
+}
+
+static int kirilabilir_teslim_suresi_hesapla(const Kargo *self) {
+    const KirilabilirKargo *kk = (const KirilabilirKargo *)self;
+    int saat = 28 + (int)(self->mesafe_km / 30.0) + (kk->ozel_paketleme_mi ? 4 : 2);
+    return saat < 16 ? 16 : saat;
+}
+
+static const char *kirilabilir_tip_adi(const Kargo *self) {
+    (void)self;
+    return "Kirilabilir Kargo";
+}
+
+static void kirilabilir_ozel_bilgi_yazdir(const Kargo *self) {
+    const KirilabilirKargo *kk = (const KirilabilirKargo *)self;
+    printf("  Hassasiyet      : %.1f / 5.0 | Ozel Kasa: %s\n",
+           kk->kirilganlik_derecesi,
+           kk->ozel_paketleme_mi ? "Evet (+40.00 TL)" : "Hayir");
+}
+
+static int kirilabilir_csv_ek_alan(const Kargo *self, char *tampon, size_t boyut) {
+    const KirilabilirKargo *kk = (const KirilabilirKargo *)self;
+    return snprintf(tampon, boyut, ",%.2f,%d", kk->kirilganlik_derecesi, kk->ozel_paketleme_mi) > 0;
+}
+
+static void kirilabilir_yok_et(Kargo *self) {
+    free((KirilabilirKargo *)self);
+}
+
+static const KargoVTable KIRILABILIR_KARGO_VTABLE = {
+    kirilabilir_ucret_hesapla,
+    kirilabilir_teslim_suresi_hesapla,
+    kirilabilir_tip_adi,
+    kirilabilir_ozel_bilgi_yazdir,
+    kirilabilir_csv_ek_alan,
+    kirilabilir_yok_et
+};
+
+Kargo *kirilabilir_kargo_olustur(const char *takip_no,
+                                 const char *gonderici,
+                                 const char *alici,
+                                 const char *kaynak_sehir,
+                                 const char *hedef_sehir,
+                                 double agirlik_kg,
+                                 double mesafe_km,
+                                 OncelikSeviyesi oncelik,
+                                 KargoDurumu durum,
+                                 unsigned long kayit_sirasi,
+                                 double kirilganlik_derecesi,
+                                 int ozel_paketleme_mi) {
+    KirilabilirKargo *nesne = (KirilabilirKargo *)malloc(sizeof(KirilabilirKargo));
+    if (nesne == NULL) {
+        return NULL;
+    }
+    kargo_base_init(&nesne->base, &KIRILABILIR_KARGO_VTABLE, KARGO_TIP_KIRILABILIR,
+                    takip_no, gonderici, alici, kaynak_sehir, hedef_sehir,
+                    agirlik_kg, mesafe_km, oncelik, durum, kayit_sirasi);
+    if (kirilganlik_derecesi < 1.0) kirilganlik_derecesi = 1.0;
+    if (kirilganlik_derecesi > 5.0) kirilganlik_derecesi = 5.0;
+    nesne->kirilganlik_derecesi = kirilganlik_derecesi;
+    nesne->ozel_paketleme_mi = ozel_paketleme_mi ? 1 : 0;
     return &nesne->base;
 }
 
@@ -265,7 +355,7 @@ void kargo_ozet_yazdir(const Kargo *k) {
     if (k == NULL) {
         return;
     }
-    printf("%-11s | %-15s | %-11s -> %-11s | %6.1f kg | %-10s | %-13s | %8.2f TL\n",
+    printf("%-11s | %-17s | %-12s -> %-12s | %6.1f kg | %-10s | %-13s | %8.2f TL\n",
            k->takip_no,
            kargo_tip_adi(k),
            k->kaynak_sehir,

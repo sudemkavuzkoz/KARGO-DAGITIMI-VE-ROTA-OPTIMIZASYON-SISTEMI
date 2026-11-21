@@ -5,9 +5,10 @@
 
 static int tip_oncelik_puani(KargoTipi tip) {
     switch (tip) {
-        case KARGO_TIP_EKSPRES:  return 0;
-        case KARGO_TIP_STANDART: return 1;
-        default:                 return 2;
+        case KARGO_TIP_EKSPRES:     return 0;
+        case KARGO_TIP_KIRILABILIR: return 1;
+        case KARGO_TIP_STANDART:    return 2;
+        default:                    return 3;
     }
 }
 
@@ -93,12 +94,12 @@ OncelikKuyrugu *heap_olustur(size_t baslangic_kapasite) {
     return pq;
 }
 
-int heap_ekle(OncelikKuyrugu *pq, Kargo *kargo) {
+static int heap_ic_ekle(OncelikKuyrugu *pq, Kargo *kargo, int tekrari_kontrol_et) {
     if (pq == NULL || kargo == NULL) {
         return 0;
     }
 
-    if (heap_ara(pq, kargo->takip_no) != NULL) {
+    if (tekrari_kontrol_et && heap_ara(pq, kargo->takip_no) != NULL) {
         return 0;
     }
 
@@ -116,6 +117,14 @@ int heap_ekle(OncelikKuyrugu *pq, Kargo *kargo) {
     yukari_tasi(pq, pq->boyut);
     pq->boyut++;
     return 1;
+}
+
+int heap_ekle(OncelikKuyrugu *pq, Kargo *kargo) {
+    return heap_ic_ekle(pq, kargo, 1);
+}
+
+int heap_ekle_hizli(OncelikKuyrugu *pq, Kargo *kargo) {
+    return heap_ic_ekle(pq, kargo, 0);
 }
 
 Kargo *heap_en_oncelikli_gor(const OncelikKuyrugu *pq) {

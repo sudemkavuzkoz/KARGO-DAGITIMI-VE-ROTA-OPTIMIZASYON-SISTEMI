@@ -15,6 +15,7 @@ typedef struct KargoVTable {
     int (*teslim_suresi_hesapla)(const Kargo *self);
     const char *(*tip_adi_getir)(const Kargo *self);
     void (*ozel_bilgi_yazdir)(const Kargo *self);
+    int (*csv_ek_alan_yaz)(const Kargo *self, char *tampon, size_t boyut);
     void (*yok_et)(Kargo *self);
 } KargoVTable;
 
@@ -23,9 +24,6 @@ typedef struct KargoVTable {
  * Dogrudan nesnesi olusturulamaz; yalnizca alt siniflar tarafindan
  * kargo_base_init (super kurucu) cagrisi ile baslatilir.
  * Ayrica IRaporlanabilir arayuzunu uygular.
- *
- * TODO (Final Surumu): Ucuncu alt sinif (KirilabilirKargo) ve CSV disa
- * aktarma sanal metotlari Final asamasinda eklenecektir.
  */
 struct Kargo {
     const KargoVTable *vptr;
@@ -56,6 +54,13 @@ typedef struct EkspresKargo {
     double hiz_katsayisi;
     int max_saat_garantisi;
 } EkspresKargo;
+
+/* --- Alt Sinif 3: KirilabilirKargo (Kargo'dan kalitim alir) --- */
+typedef struct KirilabilirKargo {
+    Kargo base; /* Kalitim: ust sinif her zaman ilk uye */
+    double kirilganlik_derecesi; /* 1.0 - 5.0 hassasiyet seviyesi */
+    int ozel_paketleme_mi;       /* 1: Darbe emici ozel kasa, 0: Standart koruma */
+} KirilabilirKargo;
 
 /* Korumali Ust Sinif Kurucusu (super) */
 void kargo_base_init(Kargo *self,
@@ -97,6 +102,19 @@ Kargo *ekspres_kargo_olustur(const char *takip_no,
                              unsigned long kayit_sirasi,
                              double hiz_katsayisi,
                              int max_saat_garantisi);
+
+Kargo *kirilabilir_kargo_olustur(const char *takip_no,
+                                 const char *gonderici,
+                                 const char *alici,
+                                 const char *kaynak_sehir,
+                                 const char *hedef_sehir,
+                                 double agirlik_kg,
+                                 double mesafe_km,
+                                 OncelikSeviyesi oncelik,
+                                 KargoDurumu durum,
+                                 unsigned long kayit_sirasi,
+                                 double kirilganlik_derecesi,
+                                 int ozel_paketleme_mi);
 
 /* Polimorfik Arayuz Fonksiyonlari */
 double kargo_ucret_hesapla(const Kargo *k);

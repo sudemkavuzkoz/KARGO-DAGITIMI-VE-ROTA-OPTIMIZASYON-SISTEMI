@@ -20,9 +20,11 @@ typedef struct HashTablosu {
     size_t kapasite;
     size_t eleman_sayisi;
     size_t cakisma_sayisi;
+    size_t rehash_sayisi;
 } HashTablosu;
 
 HashTablosu *hash_olustur(size_t baslangic_kapasite);
+int hash_yeniden_boyutlandir(HashTablosu *ht, size_t yeni_kapasite);
 int hash_ekle(HashTablosu *ht, Kargo *kargo);
 Kargo *hash_ara(const HashTablosu *ht, const char *takip_no);
 int hash_sil(HashTablosu *ht, const char *takip_no);

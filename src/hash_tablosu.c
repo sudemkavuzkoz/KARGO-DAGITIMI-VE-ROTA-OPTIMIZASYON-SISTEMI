@@ -57,7 +57,50 @@ HashTablosu *hash_olustur(size_t baslangic_kapasite) {
     ht->kapasite = kapasite;
     ht->eleman_sayisi = 0;
     ht->cakisma_sayisi = 0;
+    ht->rehash_sayisi = 0;
     return ht;
+}
+
+int hash_yeniden_boyutlandir(HashTablosu *ht, size_t yeni_kapasite) {
+    size_t hedef_kapasite;
+    HashDugum **yeni_kovalar;
+    size_t i;
+    size_t yeni_cakisma = 0;
+
+    if (ht == NULL) {
+        return 0;
+    }
+
+    hedef_kapasite = sonraki_asal(yeni_kapasite < 17 ? 17 : yeni_kapasite);
+    if (hedef_kapasite <= ht->kapasite) {
+        return 1;
+    }
+
+    yeni_kovalar = (HashDugum **)calloc(hedef_kapasite, sizeof(HashDugum *));
+    if (yeni_kovalar == NULL) {
+        return 0;
+    }
+
+    for (i = 0; i < ht->kapasite; i++) {
+        HashDugum *dugum = ht->kovalar[i];
+        while (dugum != NULL) {
+            HashDugum *sonraki = dugum->sonraki;
+            size_t yeni_indeks = hash_indeks_hesapla(dugum->veri->takip_no, hedef_kapasite);
+            if (yeni_kovalar[yeni_indeks] != NULL) {
+                yeni_cakisma++;
+            }
+            dugum->sonraki = yeni_kovalar[yeni_indeks];
+            yeni_kovalar[yeni_indeks] = dugum;
+            dugum = sonraki;
+        }
+    }
+
+    free(ht->kovalar);
+    ht->kovalar = yeni_kovalar;
+    ht->kapasite = hedef_kapasite;
+    ht->cakisma_sayisi = yeni_cakisma;
+    ht->rehash_sayisi++;
+    return 1;
 }
 
 int hash_ekle(HashTablosu *ht, Kargo *kargo) {
@@ -69,8 +112,7 @@ int hash_ekle(HashTablosu *ht, Kargo *kargo) {
         return 0;
     }
 
-    /* TODO (Final Surumu): Doluluk orani 0.75'i astiginda 10.000+ kayit icin
-     * dinamik yeniden boyutlandirma (rehashing) eklenecektir. */
+    /* Tekrari engellemeden once mevcut tabloda kontrol et */
     indeks = hash_indeks_hesapla(kargo->takip_no, ht->kapasite);
     gecici = ht->kovalar[indeks];
 
@@ -79,6 +121,13 @@ int hash_ekle(HashTablosu *ht, Kargo *kargo) {
             return 0;
         }
         gecici = gecici->sonraki;
+    }
+
+    /* Doluluk orani 0.75 esigini asacaksa tabloyu asal kapasiteye buyut (Rehashing) */
+    if ((double)(ht->eleman_sayisi + 1) / (double)ht->kapasite > 0.75) {
+        if (hash_yeniden_boyutlandir(ht, ht->kapasite * 2 + 1)) {
+            indeks = hash_indeks_hesapla(kargo->takip_no, ht->kapasite);
+        }
     }
 
     yeni = (HashDugum *)malloc(sizeof(HashDugum));
@@ -178,8 +227,8 @@ void hash_istatistik_yazdir(const HashTablosu *ht) {
 
     printf("  [Hash Tablosu] Kapasite (Kova): %zu | Kayit: %zu | Doluluk: %.3f\n",
            ht->kapasite, ht->eleman_sayisi, hash_doluluk_orani(ht));
-    printf("                 Dolu Kova: %zu | Toplam Cakisma: %zu | Maks Zincir: %zu\n",
-           dolu_kova, ht->cakisma_sayisi, max_zincir);
+    printf("                 Dolu Kova: %zu | Cakisma: %zu | Maks Zincir: %zu | Rehash: %zu\n",
+           dolu_kova, ht->cakisma_sayisi, max_zincir, ht->rehash_sayisi);
 }
 
 void hash_kova_gorsellestir(const HashTablosu *ht, size_t max_dolu_kova) {

@@ -17,6 +17,7 @@ typedef struct OncelikKuyrugu {
 
 OncelikKuyrugu *heap_olustur(size_t baslangic_kapasite);
 int heap_ekle(OncelikKuyrugu *pq, Kargo *kargo);
+int heap_ekle_hizli(OncelikKuyrugu *pq, Kargo *kargo);
 Kargo *heap_en_oncelikli_gor(const OncelikKuyrugu *pq);
 Kargo *heap_en_oncelikli_cikar(OncelikKuyrugu *pq);
 Kargo *heap_ara(const OncelikKuyrugu *pq, const char *takip_no);
