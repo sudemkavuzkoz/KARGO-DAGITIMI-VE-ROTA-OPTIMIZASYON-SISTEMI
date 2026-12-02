@@ -4,8 +4,8 @@
 #include <stdio.h>
 
 int main(int argc, char *argv[]) {
-    const char *rota_dosyasi = VARSAYILAN_ROTA_DOSYASI;
-    const char *kargo_dosyasi = VARSAYILAN_KARGO_DOSYASI;
+    const char *rota_dosyasi = NULL;
+    const char *kargo_dosyasi = NULL;
     KargoSistemi *sistem;
 
     konsol_utf8_ayarla();
@@ -23,5 +23,11 @@ int main(int argc, char *argv[]) {
 
     sistem_calistir(sistem);
     sistem_yok_et(sistem);
+#ifdef BELLEK_DENETIM
+    if (!bellek_rapor_yazdir()) {
+        fprintf(stderr, "[KRITIK] Program cikisinda bellek sizintisi tespit edildi!\n");
+        return 1;
+    }
+#endif
     return 0;
 }

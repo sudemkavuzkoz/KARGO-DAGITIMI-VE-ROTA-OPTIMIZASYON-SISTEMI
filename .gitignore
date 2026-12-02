@@ -2,3 +2,5 @@
 *.o
 *.out
 veri/tmp_*.csv
+teslim_paketi/
+*.zip
