@@ -1,0 +1,36 @@
+Olcek,Kategori,Algoritma,SureMs,Karsilastirma,Tasima,EkBilgi
+1000,Siralama,InsertionSort,4.3633,252565,252569,O(n^2)
+1000,Siralama,QuickSort,0.4636,13433,7944,O(n log n)
+1000,Siralama,MergeSort,0.3868,8686,19952,O(n log n)
+1000,Siralama,HeapSort,0.5708,16858,27276,O(n log n)
+1000,Arama,BagliListe_Arama_500,11.3338,0,0,O(n)
+1000,Arama,HashTablosu_Arama_500,0.0444,0,0,Kova=1733 Rehash=4
+1000,Arama,IkiliArama_500,0.2448,0,0,O(log n)
+1000,Ekleme,HashTablosu_Ekle,0.1294,0,0,Rehash=4
+1000,Ekleme,BagliListe_Ekle,0.0923,0,0,O(1)
+1000,Kuyruk,MinHeap_EkleVeCikar,0.1512,0,0,O(n log n)
+1000,Trie,Trie_Ekle,0.4305,0,0,Dugum=1994
+1000,Trie,Trie_Arama_500,0.2329,0,0,O(L)
+10000,Siralama,InsertionSort,309.6123,25102823,25102833,O(n^2)
+10000,Siralama,QuickSort,3.9079,176698,103674,O(n log n)
+10000,Siralama,MergeSort,3.4609,120359,267232,O(n log n)
+10000,Siralama,HeapSort,5.9120,235304,372522,O(n log n)
+10000,Arama,BagliListe_Arama_500,91.3970,0,0,O(n)
+10000,Arama,HashTablosu_Arama_500,0.0585,0,0,Kova=13901 Rehash=7
+10000,Arama,IkiliArama_500,0.3332,0,0,O(log n)
+10000,Ekleme,HashTablosu_Ekle,1.4168,0,0,Rehash=7
+10000,Ekleme,BagliListe_Ekle,0.3900,0,0,O(1)
+10000,Kuyruk,MinHeap_EkleVeCikar,2.2173,0,0,O(n log n)
+10000,Trie,Trie_Ekle,2.5421,0,0,Dugum=5640
+10000,Trie,Trie_Arama_500,0.9307,0,0,O(L)
+100000,Siralama,QuickSort,52.6690,2142814,1272222,O(n log n)
+100000,Siralama,MergeSort,49.7354,1536712,3337856,O(n log n)
+100000,Siralama,HeapSort,99.1198,3019854,4725402,O(n log n)
+100000,Arama,BagliListe_Arama_500,1404.6714,0,0,O(n)
+100000,Arama,HashTablosu_Arama_500,0.1151,0,0,Kova=222461 Rehash=11
+100000,Arama,IkiliArama_500,0.5681,0,0,O(log n)
+100000,Ekleme,HashTablosu_Ekle,28.7252,0,0,Rehash=11
+100000,Ekleme,BagliListe_Ekle,3.3617,0,0,O(1)
+100000,Kuyruk,MinHeap_EkleVeCikar,44.7005,0,0,O(n log n)
+100000,Trie,Trie_Ekle,51.0058,0,0,Dugum=6093
+100000,Trie,Trie_Arama_500,12.1057,0,0,O(L)
