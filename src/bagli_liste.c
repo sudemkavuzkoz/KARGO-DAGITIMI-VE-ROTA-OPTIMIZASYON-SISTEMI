@@ -40,6 +40,69 @@ int bagli_liste_ekle_sona(BagliListe *liste, Kargo *kargo) {
     return 1;
 }
 
+int bagli_liste_ekle_basa(BagliListe *liste, Kargo *kargo) {
+    ListeDugum *yeni;
+
+    if (liste == NULL || kargo == NULL) {
+        return 0;
+    }
+
+    yeni = (ListeDugum *)malloc(sizeof(ListeDugum));
+    if (yeni == NULL) {
+        return 0;
+    }
+
+    yeni->veri = kargo;
+    yeni->onceki = NULL;
+    yeni->sonraki = liste->bas;
+
+    if (liste->bas != NULL) {
+        liste->bas->onceki = yeni;
+    } else {
+        liste->son = yeni;
+    }
+    liste->bas = yeni;
+    liste->boyut++;
+    return 1;
+}
+
+int bagli_liste_ekle_araya(BagliListe *liste, size_t indeks, Kargo *kargo) {
+    ListeDugum *hedef;
+    ListeDugum *yeni;
+    size_t i;
+
+    if (liste == NULL || kargo == NULL) {
+        return 0;
+    }
+    if (indeks == 0) {
+        return bagli_liste_ekle_basa(liste, kargo);
+    }
+    if (indeks >= liste->boyut) {
+        return bagli_liste_ekle_sona(liste, kargo);
+    }
+
+    /* indeks. siradaki dugumun hemen onune eklenir */
+    hedef = liste->bas;
+    for (i = 0; i < indeks && hedef != NULL; i++) {
+        hedef = hedef->sonraki;
+    }
+    if (hedef == NULL) {
+        return bagli_liste_ekle_sona(liste, kargo);
+    }
+
+    yeni = (ListeDugum *)malloc(sizeof(ListeDugum));
+    if (yeni == NULL) {
+        return 0;
+    }
+    yeni->veri = kargo;
+    yeni->sonraki = hedef;
+    yeni->onceki = hedef->onceki;
+    hedef->onceki->sonraki = yeni;
+    hedef->onceki = yeni;
+    liste->boyut++;
+    return 1;
+}
+
 Kargo *bagli_liste_ara(const BagliListe *liste, const char *takip_no) {
     ListeDugum *gecici;
 
