@@ -5,11 +5,11 @@
 
 /**
  * Kargo alt sinif turlerini temsil eden numaralandirma.
- * TODO (Final Surumu): KARGO_TIP_KIRILABILIR alt tipi eklenecektir.
  */
 typedef enum {
     KARGO_TIP_STANDART = 0,
-    KARGO_TIP_EKSPRES = 1
+    KARGO_TIP_EKSPRES = 1,
+    KARGO_TIP_KIRILABILIR = 2
 } KargoTipi;
 
 /**

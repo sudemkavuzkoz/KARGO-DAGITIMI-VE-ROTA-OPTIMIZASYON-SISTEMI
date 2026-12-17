@@ -71,6 +71,11 @@ void satir_sonu_temizle(char *metin) {
     if (metin == NULL) {
         return;
     }
+    if ((unsigned char)metin[0] == 0xEF &&
+        (unsigned char)metin[1] == 0xBB &&
+        (unsigned char)metin[2] == 0xBF) {
+        memmove(metin, metin + 3, strlen(metin + 3) + 1);
+    }
     len = strlen(metin);
     while (len > 0 && (metin[len - 1] == '\n' || metin[len - 1] == '\r')) {
         metin[len - 1] = '\0';
