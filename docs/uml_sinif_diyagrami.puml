@@ -4,7 +4,7 @@ skinparam shadowing false
 skinparam linetype ortho
 skinparam packageStyle rectangle
 
-title BLG203 Veri Yapilari - Kargo Dagitim ve Rota Optimizasyon Sistemi\nBaslangic UML Sinif Diyagrami - Ara Surum v0.5 (Sudem Kavuzkoz - 241201023)
+title BLG203 Veri Yapilari - Kargo Dagitim ve Rota Optimizasyon Sistemi\nFinal UML Sinif Diyagrami - v1.0 (Sudem Kavuzkoz - 241201023)
 
 interface IRaporlanabilir <<interface>> {
   + raporTurAdi(nesne: const void*) : const char*
@@ -32,6 +32,7 @@ abstract class Kargo <<abstract>> {
   + {abstract} teslimSuresiHesapla() : int
   + {abstract} tipAdiGetir() : const char*
   + {abstract} ozelBilgiYazdir() : void
+  + {abstract} csvEkAlanYaz(tampon: char*, boyut: size_t) : int
   + {abstract} yokEt() : void
 }
 
@@ -43,6 +44,7 @@ class StandartKargo {
   + teslimSuresiHesapla() : int
   + tipAdiGetir() : const char*
   + ozelBilgiYazdir() : void
+  + csvEkAlanYaz(...) : int
   + yokEt() : void
 }
 
@@ -55,6 +57,20 @@ class EkspresKargo {
   + teslimSuresiHesapla() : int
   + tipAdiGetir() : const char*
   + ozelBilgiYazdir() : void
+  + csvEkAlanYaz(...) : int
+  + yokEt() : void
+}
+
+class KirilabilirKargo {
+  - base : Kargo
+  - kirilganlikDerecesi : double
+  - ozelPaketlemeMi : int
+  + kirilabilirKargoOlustur(...) : Kargo*
+  + ucretHesapla() : double
+  + teslimSuresiHesapla() : int
+  + tipAdiGetir() : const char*
+  + ozelBilgiYazdir() : void
+  + csvEkAlanYaz(...) : int
   + yokEt() : void
 }
 
@@ -70,6 +86,8 @@ class BagliListe {
   + boyut : size_t
   + bagliListeOlustur() : BagliListe*
   + bagliListeEkleSona(k: Kargo*) : int
+  + bagliListeEkleBasa(k: Kargo*) : int
+  + bagliListeEkleAraya(idx: size_t, k: Kargo*) : int
   + bagliListeAra(takipNo: const char*) : Kargo*
   + bagliListeSil(takipNo: const char*, yokEt: int) : int
   + bagliListeYazdir(limit: size_t) : void
@@ -86,7 +104,9 @@ class HashTablosu {
   - kapasite : size_t
   - elemanSayisi : size_t
   - cakismaSayisi : size_t
+  - rehashSayisi : size_t
   + hashOlustur(kapasite: size_t) : HashTablosu*
+  + hashYenidenBoyutlandir(yeniKapasite: size_t) : int
   + hashEkle(k: Kargo*) : int
   + hashAra(takipNo: const char*) : Kargo*
   + hashSil(takipNo: const char*) : int
@@ -101,11 +121,31 @@ class OncelikKuyrugu {
   - kapasite : size_t
   + heapOlustur(kapasite: size_t) : OncelikKuyrugu*
   + heapEkle(k: Kargo*) : int
+  + heapEkleHizli(k: Kargo*) : int
   + heapEnOncelikliGor() : Kargo*
   + heapEnOncelikliCikar() : Kargo*
   + heapAra(takipNo: const char*) : Kargo*
   + heapSil(takipNo: const char*) : int
   + heapYokEt() : void
+}
+
+class TrieDugum {
+  + karakter : char
+  + ilkCocuk : TrieDugum*
+  + sonrakiKardes : TrieDugum*
+  + kargolar : TrieKargoDugumu*
+}
+
+class Trie {
+  - kok : TrieDugum*
+  + dugumSayisi : size_t
+  + kayitSayisi : size_t
+  + trieOlustur() : Trie*
+  + trieEkle(anahtar: const char*, k: Kargo*) : int
+  + trieSil(anahtar: const char*, k: const Kargo*) : int
+  + trieOnEkAra(onEk, sonuclar, max) : size_t
+  + trieGorsellestir(derinlik, satir) : void
+  + trieYokEt() : void
 }
 
 class Kenar {
@@ -127,12 +167,42 @@ class SehirGrafi {
   + kenarSayisi : size_t
   - raporArayuzu : IRaporlanabilir
   + grafOlustur() : SehirGrafi*
-  + grafSehirEkle(ad: const char*) : SehirDugumu*
-  + grafSehirSil(ad: const char*) : int
-  + grafRotaEkle(s1, s2, km, cift) : int
-  + grafRotaAra(s1, s2) : Kenar*
-  + grafRotaSil(s1, s2, cift) : int
+  + grafSehirEkle / Ara / Sil()
+  + grafRotaEkle / Ara / Sil()
+  + grafDijkstraEnKisaYol(bas, var, sonuc) : int
+  + grafMstKruskal(sonuc: MstSonucu*) : int
+  + grafMstPrim(bas, sonuc: MstSonucu*) : int
+  + grafBfs(bas, sonuc: DolasimSonucu*) : int
+  + grafDfs(bas, sonuc: DolasimSonucu*) : int
   + grafYokEt() : void
+}
+
+class Bst {
+  - kok : BstDugum*
+  + dugumSayisi : size_t
+  + bstOlustur() : Bst*
+  + bstEkle(k: Kargo*) : int
+  + bstAra(kg, takipNo) : Kargo*
+  + bstSil(k: const Kargo*) : int
+  + bstInorder / Preorder / Postorder() : void
+  + bstAralikSorgu(min, max, ...) : size_t
+}
+
+class TeslimatKuyrugu {
+  - on : KuyrukDugum*
+  - arka : KuyrukDugum*
+  + boyut : size_t
+  + kuyrukEnqueue(k: Kargo*) : int
+  + kuyrukDequeue() : Kargo*
+  + kuyrukPeek() : Kargo*
+}
+
+class IslemYigiti {
+  - dizi : IslemKaydi*
+  + boyut : size_t
+  + yigitPush(tip, k, sahipMi) : int
+  + yigitPop(cikti) : int
+  + yigitPeek() : IslemKaydi*
 }
 
 class KargoSistemi {
@@ -140,21 +210,48 @@ class KargoSistemi {
   - hashTablosu : HashTablosu*
   - oncelikKuyrugu : OncelikKuyrugu*
   - graf : SehirGrafi*
+  - aliciTrie : Trie*
+  - sehirTrie : Trie*
+  - agirlikBst : Bst*
+  - teslimatKuyrugu : TeslimatKuyrugu*
+  - islemYigiti : IslemYigiti*
   - sonrakiKayitSirasi : unsigned long
   + sistemOlustur(...) : KargoSistemi*
   + sistemCalistir() : void
+  + sistemKargoEkle / Sil / GeriAl()
+  + sistemDagitimaCikar / TeslimEt()
   + sistemYokEt() : void
 }
 
 class DosyaIslemleri <<module>> {
   + dosyaRotalariYukle(yol, graf) : int
-  + dosyaKargolariYukle(yol, liste, ht, pq) : int
+  + dosyaKargolariYukle(yol, liste, ht, pq, aliciT, sehirT, sira) : int
+  + dosyaRotalariKaydet(yol, graf) : int
+  + dosyaKargolariKaydet(yol, liste) : int
+  + dosyaSentetikKargoCsvUret(yol, graf, adet) : int
+}
+
+class SiralamaAlgoritmalari <<module>> {
+  + siralamaInsertionSort(dizi, n, kriter, metrik) : void
+  + siralamaQuickSort(dizi, n, kriter, metrik) : void
+  + siralamaMergeSort(dizi, n, kriter, metrik) : int
+  + siralamaHeapSort(dizi, n, kriter, metrik) : void
+  + siralamaIkiliAramaTakipNo(sirali, n, no, m) : long
+  + performansDeneyiCalistir(csvYol, opt) : int
+}
+
+class KargoGUI <<module>> {
+  + guiBaslat(sys: KargoSistemi*) : int
+  + guiCizGrafHarita(hdc, alan, st) : void
+  + guiCizAgacVeHash(hdc, alan, st) : void
+  + guiCizPerformansGrafigi(hdc, alan, st) : void
 }
 
 IRaporlanabilir <|.. Kargo
 IRaporlanabilir <|.. SehirGrafi
 Kargo <|-- StandartKargo
 Kargo <|-- EkspresKargo
+Kargo <|-- KirilabilirKargo
 
 BagliListe "1" *-- "0..*" ListeDugum
 ListeDugum "0..*" o-- "1" Kargo
@@ -164,6 +261,9 @@ HashDugum "0..*" o-- "1" Kargo
 
 OncelikKuyrugu "1" o-- "0..*" Kargo
 
+Trie "1" *-- "1..*" TrieDugum
+TrieDugum "0..*" o-- "0..*" Kargo
+
 SehirGrafi "1" *-- "0..*" SehirDugumu
 SehirDugumu "1" *-- "0..*" Kenar
 
@@ -171,6 +271,12 @@ KargoSistemi "1" *-- "1" BagliListe
 KargoSistemi "1" *-- "1" HashTablosu
 KargoSistemi "1" *-- "1" OncelikKuyrugu
 KargoSistemi "1" *-- "1" SehirGrafi
+KargoSistemi "1" *-- "2" Trie
+KargoSistemi "1" *-- "1" Bst
+KargoSistemi "1" *-- "1" TeslimatKuyrugu
+KargoSistemi "1" *-- "1" IslemYigiti
 KargoSistemi ..> DosyaIslemleri : kullanir
+KargoSistemi ..> SiralamaAlgoritmalari : kullanir
+KargoGUI ..> KargoSistemi : gorsellestirir
 
 @enduml
