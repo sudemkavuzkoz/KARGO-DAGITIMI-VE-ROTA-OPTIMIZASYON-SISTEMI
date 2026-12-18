@@ -4,12 +4,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void otomatik_takip_no_uret(KargoSistemi *sys, char *tampon, size_t boyut) {
-    unsigned long no = (unsigned long)sys->kargo_listesi->boyut + 10001UL;
+void sistem_otomatik_takip_no_uret(const KargoSistemi *sys, char *tampon, size_t boyut) {
+    unsigned long bas_boyut;
+    unsigned long bas_sira;
+    unsigned long no;
+
+    if (sys == NULL || tampon == NULL || boyut == 0) {
+        return;
+    }
+
+    bas_boyut = (unsigned long)sys->kargo_listesi->boyut + 10001UL;
+    bas_sira = sys->sonraki_kayit_sirasi + 10000UL;
+    no = bas_sira > bas_boyut ? bas_sira : bas_boyut;
+
     do {
         snprintf(tampon, boyut, "TRK%05lu", no);
         no++;
-    } while (hash_ara(sys->hash_tablosu, tampon) != NULL);
+    } while (hash_ara(sys->hash_tablosu, tampon) != NULL ||
+             yigit_takip_var_mi(sys->islem_yigiti, tampon));
 }
 
 /* =========================================================================
@@ -117,6 +129,7 @@ Kargo *sistem_teslim_et(KargoSistemi *sys) {
     kargo = kuyruk_dequeue(sys->teslimat_kuyrugu);
     if (kargo != NULL) {
         kargo->durum = DURUM_TESLIM_EDILDI;
+        yigit_push(sys->islem_yigiti, ISLEM_TESLIM_ET, kargo, 0);
     }
     return kargo;
 }
@@ -130,7 +143,7 @@ int sistem_geri_al(KargoSistemi *sys, char *mesaj, size_t mesaj_boyutu) {
     }
     if (sys == NULL || !yigit_pop(sys->islem_yigiti, &kayit)) {
         if (mesaj != NULL && mesaj_boyutu > 0) {
-            snprintf(mesaj, mesaj_boyutu, "[BILGI] Geri alinacak islem yok (islem gecmisi yigiti bos).");
+            snprintf(mesaj, mesaj_boyutu, "[BİLGİ] Geri alınacak işlem yok (işlem geçmişi yığıtı boş).");
         }
         return 0;
     }
@@ -141,28 +154,55 @@ int sistem_geri_al(KargoSistemi *sys, char *mesaj, size_t mesaj_boyutu) {
         if (hash_ara(sys->hash_tablosu, takip_no) == kayit.kargo) {
             sistem_kargo_yapilardan_cikar(sys, kayit.kargo);
             kargo_yok_et(kayit.kargo);
-        }
-        if (mesaj != NULL) {
-            snprintf(mesaj, mesaj_boyutu, "[GERI ALINDI] '%s' kargosunun EKLENMESI geri alindi (kargo sistemden kaldirildi).", takip_no);
+            if (mesaj != NULL) {
+                snprintf(mesaj, mesaj_boyutu, "[GERİ ALINDI] '%s' kargosunun EKLENMESİ geri alındı (kargo sistemden kaldırıldı).", takip_no);
+            }
+        } else {
+            if (mesaj != NULL) {
+                snprintf(mesaj, mesaj_boyutu, "[BİLGİ] '%s' kargosu zaten sistemde değil.", takip_no);
+            }
+            return 0;
         }
     } else if (kayit.tip == ISLEM_SIL) {
         if (sistem_kargo_yapilara_kaydet(sys, kayit.kargo, EKLE_SONA, 0)) {
             if (mesaj != NULL) {
-                snprintf(mesaj, mesaj_boyutu, "[GERI ALINDI] '%s' kargosunun SILINMESI geri alindi (kargo tum yapilara geri yuklendi).", takip_no);
+                snprintf(mesaj, mesaj_boyutu, "[GERİ ALINDI] '%s' kargosunun SİLİNMESİ geri alındı (kargo tüm yapılara geri yüklendi).", takip_no);
             }
         } else {
             kargo_yok_et(kayit.kargo);
             if (mesaj != NULL) {
-                snprintf(mesaj, mesaj_boyutu, "[HATA] '%s' kargosu geri yuklenemedi.", takip_no);
+                snprintf(mesaj, mesaj_boyutu, "[HATA] '%s' kargosu geri yüklenemedi (aynı takip no yeniden kullanılmış).", takip_no);
+            }
+            return 0;
+        }
+    } else if (kayit.tip == ISLEM_TESLIM_ET) {
+        if (hash_ara(sys->hash_tablosu, takip_no) == kayit.kargo &&
+            kayit.kargo->durum == DURUM_TESLIM_EDILDI) {
+            kayit.kargo->durum = DURUM_DAGITIMDA;
+            kuyruk_enqueue_on(sys->teslimat_kuyrugu, kayit.kargo);
+            if (mesaj != NULL) {
+                snprintf(mesaj, mesaj_boyutu, "[GERİ ALINDI] '%s' kargosunun TESLİMATI geri alındı (FIFO kuyruk başına döndürüldü).", takip_no);
+            }
+        } else {
+            if (mesaj != NULL) {
+                snprintf(mesaj, mesaj_boyutu, "[BİLGİ] '%s' kargosunun teslimat durumu değiştiği için geri alınamadı.", takip_no);
             }
             return 0;
         }
     } else {
-        kuyruk_sil(sys->teslimat_kuyrugu, takip_no);
-        kayit.kargo->durum = DURUM_BEKLEMEDE;
-        heap_ekle(sys->oncelik_kuyrugu, kayit.kargo);
-        if (mesaj != NULL) {
-            snprintf(mesaj, mesaj_boyutu, "[GERI ALINDI] '%s' kargosunun DAGITIMA CIKARILMASI geri alindi (Min-Heap kuyruguna donduruldu).", takip_no);
+        if (hash_ara(sys->hash_tablosu, takip_no) == kayit.kargo &&
+            kayit.kargo->durum == DURUM_DAGITIMDA) {
+            kuyruk_sil(sys->teslimat_kuyrugu, takip_no);
+            kayit.kargo->durum = DURUM_BEKLEMEDE;
+            heap_ekle(sys->oncelik_kuyrugu, kayit.kargo);
+            if (mesaj != NULL) {
+                snprintf(mesaj, mesaj_boyutu, "[GERİ ALINDI] '%s' kargosunun DAĞITIMA ÇIKARILMASI geri alındı (Min-Heap kuyruğuna döndürüldü).", takip_no);
+            }
+        } else {
+            if (mesaj != NULL) {
+                snprintf(mesaj, mesaj_boyutu, "[BİLGİ] '%s' kargosu artık dağıtımda olmadığı için geri alınamadı.", takip_no);
+            }
+            return 0;
         }
     }
     return 1;
@@ -181,13 +221,12 @@ static void menu_kargo_ekle(KargoSistemi *sys) {
     int konum_secim;
     int konum_indeks = 0;
     OncelikSeviyesi oncelik;
-    Kenar *dogrudan_rota;
     Kargo *yeni = NULL;
 
     printf("\n--- YENI KARGO EKLE ---\n");
     guvenli_metin_oku("Takip No (Otomatik icin 'OTO' yazin): ", takip_no, sizeof(takip_no));
     if (metin_esit_duyarsiz(takip_no, "OTO")) {
-        otomatik_takip_no_uret(sys, takip_no, sizeof(takip_no));
+        sistem_otomatik_takip_no_uret(sys, takip_no, sizeof(takip_no));
         printf("[BILGI] Olusturulan Takip No: %s\n", takip_no);
     } else if (hash_ara(sys->hash_tablosu, takip_no) != NULL) {
         printf("[HATA] '%s' takip numarali bir kargo zaten kayitli.\n", takip_no);
@@ -200,6 +239,10 @@ static void menu_kargo_ekle(KargoSistemi *sys) {
     guvenli_metin_oku("Alici Adi Soyadi    : ", alici, sizeof(alici));
     guvenli_metin_oku("Kaynak Sehir        : ", kaynak, sizeof(kaynak));
     guvenli_metin_oku("Hedef Sehir         : ", hedef, sizeof(hedef));
+    if (metin_esit_turkce_duyarsiz(kaynak, hedef)) {
+        printf("[HATA] Kaynak ve hedef sehir ayni olamaz.\n");
+        return;
+    }
     agirlik = guvenli_ondalik_oku("Agirlik (kg)        : ", 0.1, 10000.0);
     oncelik_secim = guvenli_tam_sayi_oku(
         "Oncelik (1: Acil, 2: Yuksek, 3: Normal): ", 1, 3);
@@ -211,16 +254,12 @@ static void menu_kargo_ekle(KargoSistemi *sys) {
             "Kacinci siraya eklensin? (0 = basa, 1 = 2. sira ...): ", 0, 1000000);
     }
 
-    dogrudan_rota = graf_rota_ara(sys->graf, kaynak, hedef);
-    if (dogrudan_rota != NULL) {
-        mesafe = dogrudan_rota->mesafe_km;
-        printf("[BILGI] Dogrudan graf kenarindan mesafe alindi: %.1f km\n", mesafe);
-    } else {
+    {
         RotaSonucu rs;
         if (graf_dijkstra_en_kisa_yol(sys->graf, kaynak, hedef, &rs)) {
             size_t i;
             mesafe = rs.toplam_mesafe_km;
-            printf("[DIJKSTRA] Optimum cok durakli rota bulundu (%.1f km): ", mesafe);
+            printf("[DIJKSTRA] Optimum rota bulundu (%.1f km): ", mesafe);
             for (i = 0; i < rs.adim_sayisi; i++) {
                 printf("%s%s", rs.yol_sehirleri[i]->ad,
                        (i + 1 < rs.adim_sayisi) ? " -> " : "\n");

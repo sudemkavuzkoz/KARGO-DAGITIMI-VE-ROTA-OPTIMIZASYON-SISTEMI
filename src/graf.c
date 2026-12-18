@@ -120,7 +120,7 @@ SehirDugumu *graf_sehir_ara(const SehirGrafi *g, const char *ad) {
 
     gecici = g->sehir_basi;
     while (gecici != NULL) {
-        if (metin_esit_duyarsiz(gecici->ad, ad)) {
+        if (metin_esit_turkce_duyarsiz(gecici->ad, ad)) {
             return gecici;
         }
         gecici = gecici->sonraki;
@@ -225,7 +225,7 @@ int graf_rota_ekle(SehirGrafi *g, const char *sehir1, const char *sehir2,
     if (g == NULL || sehir1 == NULL || sehir2 == NULL || mesafe_km <= 0.0) {
         return 0;
     }
-    if (metin_esit_duyarsiz(sehir1, sehir2)) {
+    if (metin_esit_turkce_duyarsiz(sehir1, sehir2)) {
         return 0;
     }
 
@@ -767,7 +767,8 @@ int graf_mst_kruskal(const SehirGrafi *g, MstSonucu *sonuc) {
         ebeveyn[i] = i;
         while (k != NULL) {
             size_t j = sehir_indeksi_bul(dugumler, n, k->hedef);
-            if (j < n && i < j && k_say < max_k) {
+            if (j < n && k_say < max_k &&
+                (i < j || graf_rota_ara(g, dugumler[j]->ad, dugumler[i]->ad) == NULL)) {
                 tum_kenarlar[k_say].u = i;
                 tum_kenarlar[k_say].v = j;
                 tum_kenarlar[k_say].mesafe = k->mesafe_km;
@@ -847,11 +848,17 @@ int graf_mst_prim(const SehirGrafi *g, const char *baslangic_ad, MstSonucu *sonu
         return 0;
     }
 
-    if (baslangic_ad != NULL) {
+    if (baslangic_ad != NULL && baslangic_ad[0] != '\0') {
         SehirDugumu *bas_s = graf_sehir_ara(g, baslangic_ad);
-        if (bas_s != NULL) {
-            bas_idx = sehir_indeksi_bul(dugumler, n, bas_s);
+        if (bas_s == NULL) {
+            free(dugumler);
+            free(min_agirlik);
+            free(ebeveyn);
+            free(agacta);
+            graf_mst_sonucu_temizle(sonuc);
+            return 0;
         }
+        bas_idx = sehir_indeksi_bul(dugumler, n, bas_s);
     }
 
     for (i = 0; i < n; i++) {

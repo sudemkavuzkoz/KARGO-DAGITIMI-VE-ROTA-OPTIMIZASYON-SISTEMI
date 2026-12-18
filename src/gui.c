@@ -1,6 +1,9 @@
 #include "gui.h"
 #include "gui_ic.h"
 
+#include <ctype.h>
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,31 +12,62 @@ static const wchar_t *SINIF_ANA = L"BLG203AnaPencere";
 static const wchar_t *SINIF_TUVAL = L"BLG203OzelTuval";
 
 static const char *SEKME_BASLIKLARI[GUI_SEKME_SAYISI] = {
-    "Genel Bakis ve Kargo Listesi",
+    "Genel Bakış ve Kargo Listesi",
     "Yeni Kargo ve Min-Heap Kuyruk",
-    "Sehir Agi, Dijkstra & MST Haritasi",
-    "Agac ve Hash Gorsellestirme",
-    "Siralama ve 100k Performans Analizi",
-    "IRaporlanabilir Arayuz ve Sistem Ozeti"
+    "Şehir Ağı, Dijkstra & MST Haritası",
+    "Ağaç ve Hash Görselleştirme",
+    "Sıralama ve 100k Performans Analizi",
+    "IRaporlanabilir Arayüzü ve Sistem Özeti"
 };
 
 static const char *SEKME_ACIKLAMALARI[GUI_SEKME_SAYISI] = {
-    "Bagli Liste, Hash O(1), Ikili Arama O(log n), Trie O(L), BST Agirlik ve Geri Al (Stack)",
-    "Basa/Sona/Araya Kargo Ekleme, Min-Heap Kuyruk, Teslimat Kuyrugu (FIFO) ve Yigit Geri Al",
-    "Turkiye Dagitim Agi: Dijkstra En Kisa Yol, Kruskal/Prim MST ve BFS/DFS Dolasma",
-    "Min-Heap, LCRS Trie, Agirlik Ikili Arama Agaci (BST) ve Hash Kova/Zincir Cizimi",
-    "InsertionSort, QuickSort, MergeSort, HeapSort + Ikili Arama ve 1k-10k-100k Grafikleri",
-    "IRaporlanabilir Arayuzu, Yigit/Kuyruk/BST Butunlugu ve 0 Bayt Bellek Sizintisi"
+    "Bağlı Liste, Hash O(1), İkili Arama O(log n), Trie O(L), BST Ağırlık ve Geri Al (Stack)",
+    "Başa/Sona/Araya Kargo Ekleme, Min-Heap Kuyruk, Teslimat Kuyruğu (FIFO) ve Yığıt Geri Al",
+    "Türkiye Dağıtım Ağı: Dijkstra En Kısa Yol, Kruskal/Prim MST ve BFS/DFS Dolaşma",
+    "Min-Heap, LCRS Trie, Ağırlık İkili Arama Ağacı (BST) ve Hash Kova/Zincir Çizimi",
+    "InsertionSort, QuickSort, MergeSort, HeapSort + İkili Arama ve 1k-10k-100k Grafikleri",
+    "IRaporlanabilir Arayüzü, Yığıt/Kuyruk/BST Bütünlüğü ve 0 Bayt Bellek Sızıntısı"
 };
 
 static const char *NAV_ETIKETLERI[GUI_SEKME_SAYISI] = {
-    "  Genel Bakis & Liste",
+    "  Genel Bakış & Liste",
     "  Kargo Ekle & Kuyruk",
     "  Graf Harita & Rotalar",
-    "  Agac & Hash Cizimi",
-    "  Siralama & Analiz",
-    "  Arayuz & Sistem Ozeti"
+    "  Ağaç & Hash Çizimi",
+    "  Sıralama & Analiz",
+    "  Arayüz & Sistem Özeti"
 };
+
+const char *gui_tip_adi(const Kargo *k) {
+    if (k == NULL) {
+        return "Bilinmeyen Tip";
+    }
+    switch (k->tip) {
+        case KARGO_TIP_STANDART:    return "Standart Kargo";
+        case KARGO_TIP_EKSPRES:     return "Ekspres Kargo";
+        case KARGO_TIP_KIRILABILIR: return "Kırılabilir Kargo";
+        default:                    return "Bilinmeyen Tip";
+    }
+}
+
+const char *gui_oncelik_metin(OncelikSeviyesi oncelik) {
+    switch (oncelik) {
+        case ONCELIK_ACIL:   return "Acil (1)";
+        case ONCELIK_YUKSEK: return "Yüksek (2)";
+        case ONCELIK_NORMAL: return "Normal (3)";
+        default:             return "Tanımsız";
+    }
+}
+
+const char *gui_durum_metin(KargoDurumu durum) {
+    switch (durum) {
+        case DURUM_BEKLEMEDE:     return "Beklemede";
+        case DURUM_DAGITIMDA:     return "Dağıtımda";
+        case DURUM_TESLIM_EDILDI: return "Teslim Edildi";
+        case DURUM_IPTAL:         return "İptal";
+        default:                  return "Bilinmiyor";
+    }
+}
 
 /* --- UTF-8 / UTF-16 Donusturuculer ve GDI Yardimcilari --- */
 
@@ -106,6 +140,116 @@ static void wnd_metin_al(HWND hwnd, char *ubuf, int ucap) {
     GetWindowTextW(hwnd, wbuf, 512);
     gui_wide_to_utf8(wbuf, ubuf, ucap);
     satir_sonu_temizle(ubuf);
+    metin_bosluk_kirp(ubuf);
+}
+
+static void t3_trie_mod_senkronize(GuiDurum *st, int eski_mod, int yeni_mod) {
+    if (st == NULL) {
+        return;
+    }
+    if (eski_mod == 1) {
+        wnd_metin_al(st->t3_onek_kutu, st->trie_alici_onek, sizeof(st->trie_alici_onek));
+    } else if (eski_mod == 2) {
+        wnd_metin_al(st->t3_onek_kutu, st->trie_sehir_onek, sizeof(st->trie_sehir_onek));
+    }
+
+    if (yeni_mod == 1) {
+        wnd_metin_ayarla(st->t3_onek_lbl, "Alıcı Öneki:");
+        wnd_metin_ayarla(st->t3_onek_kutu, st->trie_alici_onek);
+        guvenli_strncpy(st->trie_vurgulanan_onek, st->trie_alici_onek, sizeof(st->trie_vurgulanan_onek));
+    } else if (yeni_mod == 2) {
+        wnd_metin_ayarla(st->t3_onek_lbl, "Şehir Öneki:");
+        wnd_metin_ayarla(st->t3_onek_kutu, st->trie_sehir_onek);
+        guvenli_strncpy(st->trie_vurgulanan_onek, st->trie_sehir_onek, sizeof(st->trie_vurgulanan_onek));
+    } else {
+        wnd_metin_ayarla(st->t3_onek_lbl, "Trie Öneki:");
+    }
+}
+
+static int gui_ondalik_coz(const char *metin, double *sonuc) {
+    char buf[64];
+    char *son;
+    double val;
+    size_t i;
+
+    if (metin == NULL || sonuc == NULL) {
+        return 0;
+    }
+    guvenli_strncpy(buf, metin, sizeof(buf));
+    metin_bosluk_kirp(buf);
+    if (buf[0] == '\0') {
+        return 0;
+    }
+    for (i = 0; buf[i] != '\0'; i++) {
+        if (buf[i] == ',') {
+            buf[i] = '.';
+        }
+    }
+    errno = 0;
+    val = strtod(buf, &son);
+    while (*son != '\0' && isspace((unsigned char)*son)) {
+        son++;
+    }
+    if (errno != 0 || *son != '\0' || !isfinite(val)) {
+        return 0;
+    }
+    *sonuc = val;
+    return 1;
+}
+
+static int gui_tamsayi_coz(const char *metin, int *sonuc) {
+    char buf[64];
+    char *son;
+    long val;
+
+    if (metin == NULL || sonuc == NULL) {
+        return 0;
+    }
+    guvenli_strncpy(buf, metin, sizeof(buf));
+    metin_bosluk_kirp(buf);
+    if (buf[0] == '\0') {
+        return 0;
+    }
+    errno = 0;
+    val = strtol(buf, &son, 10);
+    while (*son != '\0' && isspace((unsigned char)*son)) {
+        son++;
+    }
+    if (errno != 0 || *son != '\0') {
+        return 0;
+    }
+    *sonuc = (int)val;
+    return 1;
+}
+
+static WNDPROC s_eski_edit_proc = NULL;
+
+static LRESULT CALLBACK enter_edit_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_KEYDOWN && wParam == VK_RETURN) {
+        int id = GetDlgCtrlID(hwnd);
+        int hedef_btn = 0;
+        if (id == ID_T0_ARAMA_KUTU) hedef_btn = ID_T0_BTN_ARA;
+        else if (id == ID_T3_ONEK_KUTU) hedef_btn = ID_T3_BTN_VURGULA;
+        else if (id == ID_T5_TAKIP) hedef_btn = ID_T5_BTN_KARGO_RAPOR;
+        if (hedef_btn != 0) {
+            SendMessageW(GetParent(hwnd), WM_COMMAND, MAKEWPARAM(hedef_btn, BN_CLICKED), (LPARAM)hwnd);
+            return 0;
+        }
+    }
+    if (msg == WM_CHAR && wParam == '\r') {
+        return 0;
+    }
+    return CallWindowProcW(s_eski_edit_proc, hwnd, msg, wParam, lParam);
+}
+
+static void edit_enter_bagla(HWND edit_hwnd) {
+    if (edit_hwnd != NULL) {
+        WNDPROC prev = (WNDPROC)(UINT_PTR)SetWindowLongPtrW(
+            edit_hwnd, GWLP_WNDPROC, (LONG_PTR)(UINT_PTR)enter_edit_proc);
+        if (s_eski_edit_proc == NULL) {
+            s_eski_edit_proc = prev;
+        }
+    }
 }
 
 static void durum_guncelle(GuiDurum *st, const char *mesaj) {
@@ -187,15 +331,29 @@ static void kargo_satiri_lv_ekle(HWND lv, int idx, const Kargo *k) {
     snprintf(sure, sizeof(sure), "%d saat", kargo_teslim_suresi_hesapla(k));
 
     row = lv_satir_ekle(lv, idx, k->takip_no);
-    lv_alt_yaz(lv, row, 1, kargo_tip_adi(k));
+    lv_alt_yaz(lv, row, 1, gui_tip_adi(k));
     lv_alt_yaz(lv, row, 2, k->gonderici);
     lv_alt_yaz(lv, row, 3, k->alici);
     lv_alt_yaz(lv, row, 4, rota);
     lv_alt_yaz(lv, row, 5, agirlik);
-    lv_alt_yaz(lv, row, 6, oncelik_metin(k->oncelik));
-    lv_alt_yaz(lv, row, 7, kargo_durumu_metin(k->durum));
+    lv_alt_yaz(lv, row, 6, gui_oncelik_metin(k->oncelik));
+    lv_alt_yaz(lv, row, 7, gui_durum_metin(k->durum));
     lv_alt_yaz(lv, row, 8, ucret);
     lv_alt_yaz(lv, row, 9, sure);
+}
+
+static int kargo_metin_eslesir_mi(const Kargo *k, const char *sorgu) {
+    if (k == NULL || sorgu == NULL || sorgu[0] == '\0') {
+        return 1;
+    }
+    return metin_icerir_turkce_duyarsiz(k->takip_no, sorgu) ||
+           metin_icerir_turkce_duyarsiz(k->gonderici, sorgu) ||
+           metin_icerir_turkce_duyarsiz(k->alici, sorgu) ||
+           metin_icerir_turkce_duyarsiz(k->kaynak_sehir, sorgu) ||
+           metin_icerir_turkce_duyarsiz(k->hedef_sehir, sorgu) ||
+           metin_icerir_turkce_duyarsiz(gui_tip_adi(k), sorgu) ||
+           metin_icerir_turkce_duyarsiz(gui_oncelik_metin(k->oncelik), sorgu) ||
+           metin_icerir_turkce_duyarsiz(gui_durum_metin(k->durum), sorgu);
 }
 
 static void sehir_kombolarini_doldur(GuiDurum *st) {
@@ -242,45 +400,52 @@ static void sehir_kombolarini_doldur(GuiDurum *st) {
 
 static void t0_listeyi_guncelle(GuiDurum *st, int mod, const char *sorgu) {
     const KargoSistemi *sys = st->sys;
-    char bilgi[192];
+    char q[128];
+    char bilgi[256];
     int sayac = 0;
+
+    guvenli_strncpy(q, sorgu != NULL ? sorgu : "", sizeof(q));
+    metin_bosluk_kirp(q);
 
     SendMessageW(st->t0_liste, WM_SETREDRAW, FALSE, 0);
     SendMessageW(st->t0_liste, LVM_DELETEALLITEMS, 0, 0);
 
-    if (mod == 0 && sorgu != NULL && sorgu[0] != '\0') {
-        Kargo *k = hash_ara(sys->hash_tablosu, sorgu);
+    if (mod >= 0 && mod <= 4 && q[0] == '\0') {
+        snprintf(bilgi, sizeof(bilgi),
+                 "[BİLGİ] Seçilen arama modu için yukarıdaki kutuya bir sorgu girip 'Ara / Filtre' butonuna basın.");
+    } else if (mod == 0) {
+        Kargo *k = hash_ara(sys->hash_tablosu, q);
         if (k != NULL) {
             kargo_satiri_lv_ekle(st->t0_liste, 0, k);
             sayac = 1;
         }
         snprintf(bilgi, sizeof(bilgi),
-                 "[HASH TABLOSU O(1)] '%s' aramasinda %d kayit bulundu.", sorgu, sayac);
-    } else if (mod == 1 && sorgu != NULL && sorgu[0] != '\0') {
+                 "[HASH TABLOSU O(1)] '%s' aramasında %d kayıt bulundu.", q, sayac);
+    } else if (mod == 1) {
         size_t n = 0;
         Kargo **dizi = bagli_liste_diziye_kopyala(sys->kargo_listesi, &n);
         SiralaMetrik ms, mi;
         long idx = -1;
         if (dizi != NULL && n > 0) {
             siralama_mergesort(dizi, n, SIRALA_TAKIP_NO_ARTAN, &ms);
-            idx = siralama_ikili_arama_takip_no(dizi, n, sorgu, &mi);
+            idx = siralama_ikili_arama_takip_no(dizi, n, q, &mi);
             if (idx >= 0) {
                 kargo_satiri_lv_ekle(st->t0_liste, 0, dizi[idx]);
                 sayac = 1;
             }
             snprintf(bilgi, sizeof(bilgi),
-                     "[IKILI ARAMA O(log n)] '%s' %zu kayitta %llu karsilastirma (%.4f ms) -> %s (indis=%ld).",
-                     sorgu, n, mi.karsilastirma_sayisi, mi.sure_ms,
-                     sayac ? "bulundu" : "bulunamadi", idx);
+                     "[İKİLİ ARAMA O(log n)] '%s' %zu kayıtta %llu karşılaştırma (%.4f ms) -> %s (indis=%ld).",
+                     q, n, mi.karsilastirma_sayisi, mi.sure_ms,
+                     sayac ? "bulundu" : "bulunamadı", idx);
             free(dizi);
         } else {
             free(dizi);
-            snprintf(bilgi, sizeof(bilgi), "[IKILI ARAMA] Liste bos.");
+            snprintf(bilgi, sizeof(bilgi), "[İKİLİ ARAMA] Liste boş.");
         }
-    } else if ((mod == 2 || mod == 3) && sorgu != NULL && sorgu[0] != '\0') {
+    } else if (mod == 2 || mod == 3) {
         Kargo *sonuclar[250];
         const Trie *t = (mod == 2) ? sys->alici_trie : sys->sehir_trie;
-        size_t toplam = trie_on_ek_ara(t, sorgu, sonuclar, 250);
+        size_t toplam = trie_on_ek_ara(t, q, sonuclar, 250);
         size_t limit = toplam < 250 ? toplam : 250;
         size_t i;
         for (i = 0; i < limit; i++) {
@@ -288,45 +453,69 @@ static void t0_listeyi_guncelle(GuiDurum *st, int mod, const char *sorgu) {
         }
         sayac = (int)limit;
         snprintf(bilgi, sizeof(bilgi),
-                 "[TRIE O(L)] '%s' %s oneki icin %zu eslesme bulundu (gosterilen: %d).",
-                 sorgu, mod == 2 ? "alici" : "hedef sehir", toplam, sayac);
-    } else if (mod == 4 && sorgu != NULL && sorgu[0] != '\0') {
+                 "[TRIE O(L)] '%s' %s öneki için %zu eşleşme bulundu (gösterilen: %d).",
+                 q, mod == 2 ? "alıcı" : "hedef şehir", toplam, sayac);
+    } else if (mod == 4) {
         double min_kg = 0.0, max_kg = 10000.0;
         Kargo *sonuclar[250];
-        const char *tire = strchr(sorgu, '-');
-        const char *bosluk = strchr(sorgu, ' ');
+        char *tire = strchr(q, '-');
+        char *bosluk = strchr(q, ' ');
         size_t toplam, limit, i;
         if (tire == NULL && bosluk != NULL && bosluk[1] != '\0') {
-            double ag = strtod(sorgu, NULL);
-            const char *tn = bosluk + 1;
-            Kargo *tek;
-            while (*tn == ' ') tn++;
-            tek = bst_ara(sys->agirlik_bst, ag, tn);
-            if (tek != NULL) {
-                kargo_satiri_lv_ekle(st->t0_liste, 0, tek);
-                sayac = 1;
-            }
-            snprintf(bilgi, sizeof(bilgi),
-                     "[AGIRLIK BST ARA O(log n)] (%.1f kg, %s) -> %d eslesme.",
-                     ag, tn, sayac);
-        } else {
-            if (tire != NULL) {
-                min_kg = strtod(sorgu, NULL);
-                max_kg = strtod(tire + 1, NULL);
+            double ag = 0.0;
+            char ag_str[64];
+            char tn[64];
+            size_t ag_len = (size_t)(bosluk - q);
+            if (ag_len >= sizeof(ag_str)) ag_len = sizeof(ag_str) - 1;
+            memcpy(ag_str, q, ag_len);
+            ag_str[ag_len] = '\0';
+            guvenli_strncpy(tn, bosluk + 1, sizeof(tn));
+            metin_bosluk_kirp(tn);
+            if (!gui_ondalik_coz(ag_str, &ag) || ag < 0.0 || tn[0] == '\0') {
+                snprintf(bilgi, sizeof(bilgi),
+                         "[HATA] Geçersiz ağırlık/takip sorgusu. Örnek: '4.5 TRK10001' veya '5-15'.");
             } else {
-                min_kg = strtod(sorgu, NULL);
+                Kargo *tek = bst_ara(sys->agirlik_bst, ag, tn);
+                if (tek != NULL) {
+                    kargo_satiri_lv_ekle(st->t0_liste, 0, tek);
+                    sayac = 1;
+                }
+                snprintf(bilgi, sizeof(bilgi),
+                         "[AĞIRLIK BST ARA O(log n)] (%.1f kg, %s) -> %d eşleşme.",
+                         ag, tn, sayac);
+            }
+        } else {
+            int gecerli = 0;
+            if (tire != NULL) {
+                char sol_s[64], sag_s[64];
+                size_t sol_len = (size_t)(tire - q);
+                if (sol_len >= sizeof(sol_s)) sol_len = sizeof(sol_s) - 1;
+                memcpy(sol_s, q, sol_len);
+                sol_s[sol_len] = '\0';
+                guvenli_strncpy(sag_s, tire + 1, sizeof(sag_s));
+                if (gui_ondalik_coz(sol_s, &min_kg) && gui_ondalik_coz(sag_s, &max_kg) &&
+                    min_kg >= 0.0 && max_kg >= 0.0) {
+                    gecerli = 1;
+                }
+            } else if (gui_ondalik_coz(q, &min_kg) && min_kg >= 0.0) {
                 max_kg = min_kg;
+                gecerli = 1;
             }
-            if (max_kg < min_kg) { double tmp = min_kg; min_kg = max_kg; max_kg = tmp; }
-            toplam = bst_aralik_sorgu(sys->agirlik_bst, min_kg, max_kg, sonuclar, 250);
-            limit = toplam < 250 ? toplam : 250;
-            for (i = 0; i < limit; i++) {
-                kargo_satiri_lv_ekle(st->t0_liste, (int)i, sonuclar[i]);
+            if (!gecerli) {
+                snprintf(bilgi, sizeof(bilgi),
+                         "[HATA] Geçersiz ağırlık aralığı. Örnek: '5-15', '12.5' veya '4.5 TRK10001'.");
+            } else {
+                if (max_kg < min_kg) { double tmp = min_kg; min_kg = max_kg; max_kg = tmp; }
+                toplam = bst_aralik_sorgu(sys->agirlik_bst, min_kg, max_kg, sonuclar, 250);
+                limit = toplam < 250 ? toplam : 250;
+                for (i = 0; i < limit; i++) {
+                    kargo_satiri_lv_ekle(st->t0_liste, (int)i, sonuclar[i]);
+                }
+                sayac = (int)limit;
+                snprintf(bilgi, sizeof(bilgi),
+                         "[AĞIRLIK BST] [%.1f - %.1f] kg aralığında %zu kayıt bulundu (gösterilen: %d).",
+                         min_kg, max_kg, toplam, sayac);
             }
-            sayac = (int)limit;
-            snprintf(bilgi, sizeof(bilgi),
-                     "[AGIRLIK BST] [%.1f - %.1f] kg araliginda %zu kayit bulundu (gosterilen: %d).",
-                     min_kg, max_kg, toplam, sayac);
         }
     } else {
         const ListeDugum *cur = sys->kargo_listesi->bas;
@@ -336,15 +525,24 @@ static void t0_listeyi_guncelle(GuiDurum *st, int mod, const char *sorgu) {
             if (mod == 6 && k->durum != DURUM_BEKLEMEDE) uygun = 0;
             else if (mod == 7 && k->durum != DURUM_DAGITIMDA) uygun = 0;
             else if (mod == 8 && k->durum != DURUM_TESLIM_EDILDI) uygun = 0;
+            if (uygun && q[0] != '\0' && !kargo_metin_eslesir_mi(k, q)) {
+                uygun = 0;
+            }
             if (uygun) {
                 kargo_satiri_lv_ekle(st->t0_liste, sayac, k);
                 sayac++;
             }
             cur = cur->sonraki;
         }
-        snprintf(bilgi, sizeof(bilgi),
-                 "Bagli Liste deposundan %d kargo listelendi (Toplam sistem kaydi: %zu).",
-                 sayac, sys->kargo_listesi->boyut);
+        if (q[0] != '\0') {
+            snprintf(bilgi, sizeof(bilgi),
+                     "Bağlı Liste deposunda '%s' filtresiyle %d kargo listelendi (Toplam sistem kaydı: %zu).",
+                     q, sayac, sys->kargo_listesi->boyut);
+        } else {
+            snprintf(bilgi, sizeof(bilgi),
+                     "Bağlı Liste deposundan %d kargo listelendi (Toplam sistem kaydı: %zu).",
+                     sayac, sys->kargo_listesi->boyut);
+        }
     }
 
     SendMessageW(st->t0_liste, WM_SETREDRAW, TRUE, 0);
@@ -367,14 +565,14 @@ static void t1_heap_listeyi_guncelle(GuiDurum *st) {
         char ucret[24];
         int row;
 
-        snprintf(indeks_buf, sizeof(indeks_buf), i == 0 ? "[0] KOK" : "[%zu]", i);
+        snprintf(indeks_buf, sizeof(indeks_buf), i == 0 ? "[0] KÖK" : "[%zu]", i);
         snprintf(rota, sizeof(rota), "%s -> %s", k->kaynak_sehir, k->hedef_sehir);
         snprintf(ucret, sizeof(ucret), "%.2f TL", kargo_ucret_hesapla(k));
 
         row = lv_satir_ekle(st->t1_heap_liste, (int)i, indeks_buf);
         lv_alt_yaz(st->t1_heap_liste, row, 1, k->takip_no);
-        lv_alt_yaz(st->t1_heap_liste, row, 2, oncelik_metin(k->oncelik));
-        lv_alt_yaz(st->t1_heap_liste, row, 3, kargo_tip_adi(k));
+        lv_alt_yaz(st->t1_heap_liste, row, 2, gui_oncelik_metin(k->oncelik));
+        lv_alt_yaz(st->t1_heap_liste, row, 3, gui_tip_adi(k));
         lv_alt_yaz(st->t1_heap_liste, row, 4, rota);
         lv_alt_yaz(st->t1_heap_liste, row, 5, ucret);
     }
@@ -456,7 +654,7 @@ static void t4_perf_csv_yukle(GuiDurum *st) {
         char n_buf[24], s_buf[24], k_buf[32], t_buf[32];
         int row;
         snprintf(n_buf, sizeof(n_buf), "%zu", ps->kayit_sayisi);
-        snprintf(s_buf, sizeof(s_buf), ps->sure_ms < 0.0 ? "Atlandi" : "%.3f ms", ps->sure_ms);
+        snprintf(s_buf, sizeof(s_buf), ps->sure_ms < 0.0 ? "Atlandı" : "%.3f ms", ps->sure_ms);
         snprintf(k_buf, sizeof(k_buf), ps->karsilastirma > 0 ? "%llu" : "-", ps->karsilastirma);
         snprintf(t_buf, sizeof(t_buf), ps->tasima > 0 ? "%llu" : "-", ps->tasima);
 
@@ -474,7 +672,7 @@ static void t4_perf_csv_yukle(GuiDurum *st) {
 static void tum_verileri_tazele(GuiDurum *st) {
     int mod = (int)SendMessageW(st->t0_arama_mod, CB_GETCURSEL, 0, 0);
     char sorgu[64];
-    if (mod < 0) mod = 3;
+    if (mod < 0) mod = 5;
     wnd_metin_al(st->t0_arama_kutu, sorgu, sizeof(sorgu));
 
     sehir_kombolarini_doldur(st);
@@ -487,26 +685,46 @@ static void tum_verileri_tazele(GuiDurum *st) {
     InvalidateRect(st->t5_sistem_panel, NULL, FALSE);
 }
 
-/* --- Is Mantigi ve Buton Olaylari --- */
+/* --- İş Mantığı ve Buton Olayları --- */
 
-static void gui_otomatik_takip_uret(const KargoSistemi *sys, char *tampon, size_t boyut) {
-    unsigned long no = (unsigned long)sys->kargo_listesi->boyut + 10001UL;
-    do {
-        snprintf(tampon, boyut, "TRK%05lu", no);
-        no++;
-    } while (hash_ara(sys->hash_tablosu, tampon) != NULL);
+static void aktif_harita_sonuclarini_temizle(GuiDurum *st) {
+    if (st->aktif_rota_var) {
+        graf_rota_sonucu_temizle(&st->aktif_rota);
+        st->aktif_rota_var = 0;
+    }
+    if (st->aktif_mst_var) {
+        graf_mst_sonucu_temizle(&st->aktif_mst);
+        st->aktif_mst_var = 0;
+    }
+    if (st->aktif_dolasim_var) {
+        graf_dolasim_temizle(&st->aktif_dolasim);
+        st->aktif_dolasim_var = 0;
+    }
+}
+
+static void kombo_metin_sec(HWND cb, const char *metin) {
+    wchar_t wbuf[64];
+    int idx;
+    if (cb == NULL || metin == NULL || metin[0] == '\0') {
+        return;
+    }
+    gui_utf8_to_wide(metin, wbuf, 64);
+    idx = (int)SendMessageW(cb, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)wbuf);
+    if (idx != CB_ERR) {
+        SendMessageW(cb, CB_SETCURSEL, (WPARAM)idx, 0);
+    }
 }
 
 static void t1_tip_etiketleri_guncelle(GuiDurum *st) {
     int secim = (int)SendMessageW(st->t1_tip, CB_GETCURSEL, 0, 0);
     if (secim == 0) {
-        wnd_metin_ayarla(st->t1_ek1_lbl, "Sigortali mi (1/0):");
+        wnd_metin_ayarla(st->t1_ek1_lbl, "Sigortalı mı (1/0):");
         wnd_metin_ayarla(st->t1_ek1, "1");
         wnd_metin_ayarla(st->t1_ek2_lbl, "Ek Alan (Yok):");
         wnd_metin_ayarla(st->t1_ek2, "-");
         EnableWindow(st->t1_ek2, FALSE);
     } else if (secim == 1) {
-        wnd_metin_ayarla(st->t1_ek1_lbl, "Hiz Katsayisi (1.2-3.0):");
+        wnd_metin_ayarla(st->t1_ek1_lbl, "Hız Katsayısı (1.2-3.0):");
         wnd_metin_ayarla(st->t1_ek1, "2.0");
         wnd_metin_ayarla(st->t1_ek2_lbl, "Garanti (Saat 4-72):");
         wnd_metin_ayarla(st->t1_ek2, "12");
@@ -514,7 +732,7 @@ static void t1_tip_etiketleri_guncelle(GuiDurum *st) {
     } else {
         wnd_metin_ayarla(st->t1_ek1_lbl, "Hassasiyet (1.0-5.0):");
         wnd_metin_ayarla(st->t1_ek1, "4.0");
-        wnd_metin_ayarla(st->t1_ek2_lbl, "Ozel Kasa (1/0):");
+        wnd_metin_ayarla(st->t1_ek2_lbl, "Özel Kasa (1/0):");
         wnd_metin_ayarla(st->t1_ek2, "1");
         EnableWindow(st->t1_ek2, TRUE);
     }
@@ -523,12 +741,13 @@ static void t1_tip_etiketleri_guncelle(GuiDurum *st) {
 static void aksiyon_kargo_ekle(GuiDurum *st) {
     char takip[24], gond[64], alici[64], kaynak[48], hedef[48];
     char agirlik_s[32], ek1_s[32], ek2_s[32];
-    double agirlik, mesafe = 350.0;
+    double agirlik = 0.0, mesafe = 350.0;
     int tip, onc;
     Kargo *yeni = NULL;
-    Kenar *dogrudan;
+    const SehirDugumu *ks;
+    const SehirDugumu *hs;
     char rota_bilgi[256] = "";
-    char sonuc[512];
+    char sonuc[640];
 
     wnd_metin_al(st->t1_takip, takip, sizeof(takip));
     wnd_metin_al(st->t1_gond, gond, sizeof(gond));
@@ -539,22 +758,46 @@ static void aksiyon_kargo_ekle(GuiDurum *st) {
     wnd_metin_al(st->t1_ek1, ek1_s, sizeof(ek1_s));
     wnd_metin_al(st->t1_ek2, ek2_s, sizeof(ek2_s));
 
+    metin_virgul_temizle(gond);
+    metin_virgul_temizle(alici);
+    metin_virgul_temizle(kaynak);
+    metin_virgul_temizle(hedef);
+
     if (gond[0] == '\0' || alici[0] == '\0' || kaynak[0] == '\0' || hedef[0] == '\0') {
-        wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Gonderici, alici ve sehir alanlari bos birakilamaz.");
+        wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Gönderici, alıcı ve şehir alanları boş bırakılamaz.");
         return;
+    }
+
+    if (metin_esit_turkce_duyarsiz(kaynak, hedef)) {
+        wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Kaynak ve hedef şehir aynı olamaz.");
+        return;
+    }
+
+    ks = graf_sehir_ara(st->sys->graf, kaynak);
+    if (ks != NULL) {
+        guvenli_strncpy(kaynak, ks->ad, sizeof(kaynak));
+    }
+    hs = graf_sehir_ara(st->sys->graf, hedef);
+    if (hs != NULL) {
+        guvenli_strncpy(hedef, hs->ad, sizeof(hedef));
     }
 
     if (takip[0] == '\0' || metin_esit_duyarsiz(takip, "OTO")) {
-        gui_otomatik_takip_uret(st->sys, takip, sizeof(takip));
-    } else if (hash_ara(st->sys->hash_tablosu, takip) != NULL) {
-        snprintf(sonuc, sizeof(sonuc), "[HATA] '%s' takip numarali kargo zaten mevcut!", takip);
-        wnd_metin_ayarla(st->t1_ekle_cikti, sonuc);
-        return;
+        sistem_otomatik_takip_no_uret(st->sys, takip, sizeof(takip));
+    } else {
+        if (strchr(takip, ',') != NULL || strchr(takip, ' ') != NULL) {
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Takip numarası boşluk veya virgül içeremez.");
+            return;
+        }
+        if (hash_ara(st->sys->hash_tablosu, takip) != NULL) {
+            snprintf(sonuc, sizeof(sonuc), "[HATA] '%s' takip numaralı kargo zaten mevcut!", takip);
+            wnd_metin_ayarla(st->t1_ekle_cikti, sonuc);
+            return;
+        }
     }
 
-    agirlik = strtod(agirlik_s, NULL);
-    if (agirlik < 0.1 || agirlik > 10000.0) {
-        wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Agirlik 0.1 ile 10000.0 kg arasinda olmalidir.");
+    if (!gui_ondalik_coz(agirlik_s, &agirlik) || agirlik < 0.1 || agirlik > 10000.0) {
+        wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Ağırlık 0.1 ile 10000.0 kg arasında geçerli bir sayı olmalıdır.");
         return;
     }
 
@@ -562,39 +805,73 @@ static void aksiyon_kargo_ekle(GuiDurum *st) {
     onc = (int)SendMessageW(st->t1_oncelik, CB_GETCURSEL, 0, 0) + 1;
     if (onc < 1 || onc > 3) onc = 3;
 
-    dogrudan = graf_rota_ara(st->sys->graf, kaynak, hedef);
-    if (dogrudan != NULL) {
-        mesafe = dogrudan->mesafe_km;
-        snprintf(rota_bilgi, sizeof(rota_bilgi), "Dogrudan Graf Kenari: %.1f km", mesafe);
+    if (tip == 0) {
+        int sig = 0;
+        if (!gui_tamsayi_coz(ek1_s, &sig) || (sig != 0 && sig != 1)) {
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Sigorta alanı 0 (Hayır) veya 1 (Evet) olmalıdır.");
+            return;
+        }
+        yeni = NULL;
+    } else if (tip == 1) {
+        double hiz = 0.0;
+        int gar = 0;
+        if (!gui_ondalik_coz(ek1_s, &hiz) || hiz < 1.2 || hiz > 3.0) {
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Hız katsayısı 1.2 ile 3.0 arasında olmalıdır.");
+            return;
+        }
+        if (!gui_tamsayi_coz(ek2_s, &gar) || gar < 4 || gar > 72) {
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Garanti süresi 4 ile 72 saat arasında tam sayı olmalıdır.");
+            return;
+        }
     } else {
+        double has = 0.0;
+        int kasa = 0;
+        if (!gui_ondalik_coz(ek1_s, &has) || has < 1.0 || has > 5.0) {
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Hassasiyet derecesi 1.0 ile 5.0 arasında olmalıdır.");
+            return;
+        }
+        if (!gui_tamsayi_coz(ek2_s, &kasa) || (kasa != 0 && kasa != 1)) {
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Özel kasa alanı 0 (Hayır) veya 1 (Evet) olmalıdır.");
+            return;
+        }
+    }
+
+    {
         RotaSonucu rs;
-        if (graf_dijkstra_en_kisa_yol(st->sys->graf, kaynak, hedef, &rs)) {
+        if (graf_dijkstra_en_kisa_yol(st->sys->graf, kaynak, hedef, &rs) && rs.bulundu) {
             mesafe = rs.toplam_mesafe_km;
-            snprintf(rota_bilgi, sizeof(rota_bilgi), "Dijkstra Cok Durakli Yol (%zu durak): %.1f km",
-                     rs.adim_sayisi, mesafe);
+            if (rs.adim_sayisi == 2) {
+                snprintf(rota_bilgi, sizeof(rota_bilgi), "Doğrudan Graf Kenarı: %.1f km", mesafe);
+            } else {
+                snprintf(rota_bilgi, sizeof(rota_bilgi), "Dijkstra Çok Duraklı Yol (%zu durak): %.1f km",
+                         rs.adim_sayisi, mesafe);
+            }
             graf_rota_sonucu_temizle(&rs);
         } else {
-            snprintf(rota_bilgi, sizeof(rota_bilgi), "Graf baglantisi disi varsayilan: %.1f km", mesafe);
+            graf_rota_sonucu_temizle(&rs);
+            snprintf(rota_bilgi, sizeof(rota_bilgi), "Graf bağlantısı dışı varsayılan: %.1f km", mesafe);
         }
     }
 
     if (tip == 0) {
-        int sig = (int)strtol(ek1_s, NULL, 10) != 0 ? 1 : 0;
+        int sig = 0;
+        gui_tamsayi_coz(ek1_s, &sig);
         yeni = standart_kargo_olustur(takip, gond, alici, kaynak, hedef, agirlik, mesafe,
                                       (OncelikSeviyesi)onc, DURUM_BEKLEMEDE,
                                       st->sys->sonraki_kayit_sirasi++, sig);
     } else if (tip == 1) {
-        double hiz = strtod(ek1_s, NULL);
-        int gar = (int)strtol(ek2_s, NULL, 10);
-        if (hiz < 1.2 || hiz > 3.0) hiz = 2.0;
-        if (gar < 4 || gar > 72) gar = 12;
+        double hiz = 2.0;
+        int gar = 12;
+        gui_ondalik_coz(ek1_s, &hiz);
+        gui_tamsayi_coz(ek2_s, &gar);
         yeni = ekspres_kargo_olustur(takip, gond, alici, kaynak, hedef, agirlik, mesafe,
                                      (OncelikSeviyesi)onc, DURUM_BEKLEMEDE,
                                      st->sys->sonraki_kayit_sirasi++, hiz, gar);
     } else {
-        double has = strtod(ek1_s, NULL);
-        int kasa = (int)strtol(ek2_s, NULL, 10) != 0 ? 1 : 0;
-        if (has < 1.0 || has > 5.0) has = 4.0;
+        double has = 4.0;
+        int kasa = 1;
+        gui_ondalik_coz(ek1_s, &has);
+        gui_tamsayi_coz(ek2_s, &kasa);
         yeni = kirilabilir_kargo_olustur(takip, gond, alici, kaynak, hedef, agirlik, mesafe,
                                          (OncelikSeviyesi)onc, DURUM_BEKLEMEDE,
                                          st->sys->sonraki_kayit_sirasi++, has, kasa);
@@ -606,32 +883,32 @@ static void aksiyon_kargo_ekle(GuiDurum *st) {
         EklemeKonumu k_tur = (konum == 1) ? EKLE_BASA : ((konum == 2) ? EKLE_ARAYA : EKLE_SONA);
         if (yeni == NULL || !sistem_kargo_ekle(st->sys, yeni, k_tur, ekle_indeks)) {
             kargo_yok_et(yeni);
-            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Bellek ayrilamadi.");
+            wnd_metin_ayarla(st->t1_ekle_cikti, "[HATA] Bellek ayrılamadı veya takip no çakıştı.");
             return;
         }
     }
 
     snprintf(sonuc, sizeof(sonuc),
-             "[BASARILI] %s (%s) tum yapilara (Liste, Hash, Heap, 2x Trie, BST) eklendi!\r\n"
+             "[BAŞARILI] %s (%s) tüm yapılara (Liste, Hash, Heap, 2x Trie, BST) eklendi!\r\n"
              "Rota: %s -> %s (%s)\r\n"
-             "Polimorfik Ucret: %.2f TL  |  Tahmini Sure: %d saat  |  Geri Al (Stack) hazir",
-             yeni->takip_no, kargo_tip_adi(yeni),
+             "Polimorfik Ücret: %.2f TL  |  Tahmini Süre: %d saat  |  Geri Al (Stack) hazır",
+             yeni->takip_no, gui_tip_adi(yeni),
              yeni->kaynak_sehir, yeni->hedef_sehir, rota_bilgi,
              kargo_ucret_hesapla(yeni), kargo_teslim_suresi_hesapla(yeni));
     wnd_metin_ayarla(st->t1_ekle_cikti, sonuc);
     wnd_metin_ayarla(st->t1_takip, "OTO");
 
     tum_verileri_tazele(st);
-    durum_guncelle(st, "Yeni kargo Liste, Hash, Min-Heap, Trie x2, BST yapilarina ve Yigita eklendi.");
+    durum_guncelle(st, "Yeni kargo Liste, Hash, Min-Heap, Trie x2, BST yapılarına ve Yığıta eklendi.");
 }
 
 static void aksiyon_en_oncelikli_cikar(GuiDurum *st) {
     Kargo *k = sistem_dagitima_cikar(st->sys);
-    char log_buf[512];
-    char dijkstra_yol[256] = "Dogrudan veya ag disi teslimat";
+    char log_buf[640];
+    char dijkstra_yol[256] = "Doğrudan veya ağ dışı teslimat";
 
     if (k == NULL) {
-        wnd_metin_ayarla(st->t1_dagitim_log, "[BILGI] Min-Heap kuyrugunda bekleyen kargo kalmadi.");
+        wnd_metin_ayarla(st->t1_dagitim_log, "[BİLGİ] Min-Heap kuyruğunda bekleyen kargo kalmadı.");
         return;
     }
 
@@ -651,47 +928,52 @@ static void aksiyon_en_oncelikli_cikar(GuiDurum *st) {
     }
 
     snprintf(log_buf, sizeof(log_buf),
-             "[DAGITIMA CIKARILDI -> FIFO KUYRUGA EKLENDI (%zu)]\r\n"
+             "[DAĞITIMA ÇIKARILDI -> FIFO KUYRUĞA EKLENDİ (%zu)]\r\n"
              "Takip No : %s  (%s | %s)\r\n"
-             "Gonderen : %s -> Alici: %s\r\n"
-             "Ucret    : %.2f TL | Tahmini Sure: %d saat\r\n"
+             "Gönderici: %s -> Alıcı: %s\r\n"
+             "Ücret    : %.2f TL | Tahmini Süre: %d saat\r\n"
              "Dijkstra : %s",
              st->sys->teslimat_kuyrugu->boyut,
-             k->takip_no, kargo_tip_adi(k), oncelik_metin(k->oncelik),
+             k->takip_no, gui_tip_adi(k), gui_oncelik_metin(k->oncelik),
              k->gonderici, k->alici,
              kargo_ucret_hesapla(k), kargo_teslim_suresi_hesapla(k), dijkstra_yol);
     wnd_metin_ayarla(st->t1_dagitim_log, log_buf);
 
     tum_verileri_tazele(st);
-    durum_guncelle(st, "Min-Heap'ten cikarildi ve Teslimat Kuyruguna (FIFO) alindi.");
+    durum_guncelle(st, "Min-Heap'ten çıkarıldı ve Teslimat Kuyruğuna (FIFO) alındı.");
 }
 
 static void aksiyon_teslim_et(GuiDurum *st) {
     Kargo *k = sistem_teslim_et(st->sys);
     char log_buf[512];
     if (k == NULL) {
-        wnd_metin_ayarla(st->t1_dagitim_log, "[BILGI] Teslimat kuyrugunda (dagitimda) bekleyen kargo yok.");
-        durum_guncelle(st, "[BILGI] Teslimat kuyrugu bos.");
+        wnd_metin_ayarla(st->t1_dagitim_log, "[BİLGİ] Teslimat kuyruğunda (dağıtımda) bekleyen kargo yok.");
+        durum_guncelle(st, "[BİLGİ] Teslimat kuyruğu boş.");
         return;
     }
     snprintf(log_buf, sizeof(log_buf),
-             "[TESLIM EDILDI - FIFO KUYRUK DEQUEUE | Kalan: %zu]\r\n"
+             "[TESLİM EDİLDİ - FIFO KUYRUK DEQUEUE | Kalan: %zu]\r\n"
              "Takip No : %s (%s)\r\n"
-             "Rota     : %s -> %s | Alici: %s\r\n"
+             "Rota     : %s -> %s | Alıcı: %s\r\n"
              "Durum    : Teslim Edildi",
              st->sys->teslimat_kuyrugu->boyut,
-             k->takip_no, kargo_tip_adi(k),
+             k->takip_no, gui_tip_adi(k),
              k->kaynak_sehir, k->hedef_sehir, k->alici);
     wnd_metin_ayarla(st->t1_dagitim_log, log_buf);
     tum_verileri_tazele(st);
-    durum_guncelle(st, "Teslimat Kuyrugu (FIFO) onundeki kargo teslim edildi.");
+    durum_guncelle(st, "Teslimat Kuyruğu (FIFO) önündeki kargo teslim edildi.");
 }
 
 static void aksiyon_geri_al(GuiDurum *st) {
-    char msg[256];
-    sistem_geri_al(st->sys, msg, sizeof(msg));
+    char msg[320];
+    int ok = sistem_geri_al(st->sys, msg, sizeof(msg));
     wnd_metin_ayarla(st->t1_dagitim_log, msg);
-    tum_verileri_tazele(st);
+    if (ok) {
+        tum_verileri_tazele(st);
+    }
+    if (st->aktif_sekme == 0) {
+        wnd_metin_ayarla(st->t0_bilgi, msg);
+    }
     durum_guncelle(st, msg);
 }
 
@@ -699,10 +981,10 @@ static void aksiyon_kargo_sil(GuiDurum *st) {
     int sec = (int)SendMessageW(st->t0_liste, LVM_GETNEXTITEM, (WPARAM)-1, LVNI_SELECTED);
     wchar_t wtakip[32];
     char takip[32];
-    char msg[200];
+    char msg[256];
 
     if (sec < 0) {
-        durum_guncelle(st, "[UYARI] Lutfen listeden silmek istediginiz kargoyu secin.");
+        durum_guncelle(st, "[UYARI] Lütfen listeden silmek istediğiniz kargoyu seçin.");
         return;
     }
 
@@ -721,7 +1003,8 @@ static void aksiyon_kargo_sil(GuiDurum *st) {
     }
 
     tum_verileri_tazele(st);
-    snprintf(msg, sizeof(msg), "[SILINDI] '%s' tum yapilardan kaldirildi (Geri Al yigitina itildi).", takip);
+    snprintf(msg, sizeof(msg), "[SİLİNDİ] '%s' tüm yapılardan kaldırıldı (Geri Al yığıtına itildi).", takip);
+    wnd_metin_ayarla(st->t0_bilgi, msg);
     durum_guncelle(st, msg);
 }
 
@@ -729,47 +1012,40 @@ static void gui_sekme_degistir(GuiDurum *st, int yeni_sekme);
 
 static void aksiyon_dijkstra_calistir(GuiDurum *st, const char *bas_override, const char *var_override) {
     char bas[48], varis[48];
-    char sonuc[512];
+    char sonuc[640];
 
     if (bas_override != NULL && var_override != NULL) {
         guvenli_strncpy(bas, bas_override, sizeof(bas));
         guvenli_strncpy(varis, var_override, sizeof(varis));
+        kombo_metin_sec(st->t2_dij_bas, bas);
+        kombo_metin_sec(st->t2_dij_var, varis);
     } else {
         wnd_metin_al(st->t2_dij_bas, bas, sizeof(bas));
         wnd_metin_al(st->t2_dij_var, varis, sizeof(varis));
     }
 
-    if (st->aktif_rota_var) {
-        graf_rota_sonucu_temizle(&st->aktif_rota);
-        st->aktif_rota_var = 0;
-    }
-    if (st->aktif_mst_var) {
-        graf_mst_sonucu_temizle(&st->aktif_mst);
-        st->aktif_mst_var = 0;
-    }
-    if (st->aktif_dolasim_var) {
-        graf_dolasim_temizle(&st->aktif_dolasim);
-        st->aktif_dolasim_var = 0;
-    }
+    aktif_harita_sonuclarini_temizle(st);
 
     if (graf_dijkstra_en_kisa_yol(st->sys->graf, bas, varis, &st->aktif_rota) && st->aktif_rota.bulundu) {
         size_t pos = 0, i;
         st->aktif_rota_var = 1;
         pos += (size_t)snprintf(sonuc + pos, sizeof(sonuc) - pos,
                                 "=== DIJKSTRA EN KISA ROTA ===\r\n"
-                                "Baslangic -> Varis : %s -> %s\r\n"
+                                "Başlangıç -> Varış : %s -> %s\r\n"
                                 "Toplam Mesafe      : %.1f km (%zu durak)\r\nRota : ",
-                                bas, varis, st->aktif_rota.toplam_mesafe_km, st->aktif_rota.adim_sayisi);
+                                st->aktif_rota.yol_sehirleri[0]->ad,
+                                st->aktif_rota.yol_sehirleri[st->aktif_rota.adim_sayisi - 1]->ad,
+                                st->aktif_rota.toplam_mesafe_km, st->aktif_rota.adim_sayisi);
         for (i = 0; i < st->aktif_rota.adim_sayisi && pos + 32 < sizeof(sonuc); i++) {
             pos += (size_t)snprintf(sonuc + pos, sizeof(sonuc) - pos, "%s%s",
                                     st->aktif_rota.yol_sehirleri[i]->ad,
                                     (i + 1 < st->aktif_rota.adim_sayisi) ? " ==> " : "");
         }
         wnd_metin_ayarla(st->t2_sonuc_cikti, sonuc);
-        durum_guncelle(st, "Dijkstra en kisa yol hesaplandi ve haritada vurgulandi.");
+        durum_guncelle(st, "Dijkstra en kısa yol hesaplandı ve haritada vurgulandı.");
     } else {
         graf_rota_sonucu_temizle(&st->aktif_rota);
-        snprintf(sonuc, sizeof(sonuc), "[BILGI] %s ile %s arasinda bagli rota bulunamadi.", bas, varis);
+        snprintf(sonuc, sizeof(sonuc), "[BİLGİ] %s ile %s arasında bağlı rota bulunamadı.", bas, varis);
         wnd_metin_ayarla(st->t2_sonuc_cikti, sonuc);
         durum_guncelle(st, sonuc);
     }
@@ -782,18 +1058,7 @@ static void aksiyon_mst_calistir(GuiDurum *st, int prim_mi) {
     char sonuc[1024];
     int ok;
 
-    if (st->aktif_rota_var) {
-        graf_rota_sonucu_temizle(&st->aktif_rota);
-        st->aktif_rota_var = 0;
-    }
-    if (st->aktif_mst_var) {
-        graf_mst_sonucu_temizle(&st->aktif_mst);
-        st->aktif_mst_var = 0;
-    }
-    if (st->aktif_dolasim_var) {
-        graf_dolasim_temizle(&st->aktif_dolasim);
-        st->aktif_dolasim_var = 0;
-    }
+    aktif_harita_sonuclarini_temizle(st);
 
     if (prim_mi) {
         wnd_metin_al(st->t2_prim_bas, bas, sizeof(bas));
@@ -808,9 +1073,10 @@ static void aksiyon_mst_calistir(GuiDurum *st, int prim_mi) {
         size_t pos = 0, i;
         st->aktif_mst_var = 1;
         pos += (size_t)snprintf(sonuc + pos, sizeof(sonuc) - pos,
-                                "=== %s MST OMURGA (%zu Kenar | %.1f km) ===\r\n",
+                                "=== %s MST OMURGA (%zu Kenar | %.1f km | %s) ===\r\n",
                                 st->aktif_mst_algo, st->aktif_mst.kenar_sayisi,
-                                st->aktif_mst.toplam_mesafe_km);
+                                st->aktif_mst.toplam_mesafe_km,
+                                st->aktif_mst.tum_ag_bagli_mi ? "Bağlı" : "Ayrık Bileşenler");
         for (i = 0; i < st->aktif_mst.kenar_sayisi && pos + 64 < sizeof(sonuc); i++) {
             pos += (size_t)snprintf(sonuc + pos, sizeof(sonuc) - pos,
                                     " %2zu. %s <-> %s (%.1f km)\r\n",
@@ -819,10 +1085,10 @@ static void aksiyon_mst_calistir(GuiDurum *st, int prim_mi) {
                                     st->aktif_mst.kenarlar[i].mesafe_km);
         }
         wnd_metin_ayarla(st->t2_sonuc_cikti, sonuc);
-        durum_guncelle(st, "Minimum Kapsayan Agac (MST) hesaplandi ve haritada yesil renkle cizildi.");
+        durum_guncelle(st, "Minimum Kapsayan Ağaç (MST) hesaplandı ve haritada yeşil renkle çizildi.");
     } else {
         graf_mst_sonucu_temizle(&st->aktif_mst);
-        wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] MST hesaplanamadi.");
+        wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] MST hesaplanamadı (geçersiz başlangıç veya boş ağ).");
     }
 
     InvalidateRect(st->t2_map_canvas, NULL, FALSE);
@@ -838,18 +1104,7 @@ static void aksiyon_dolasim_calistir(GuiDurum *st, int dfs_mi) {
         wnd_metin_al(st->t2_dij_bas, bas, sizeof(bas));
     }
 
-    if (st->aktif_rota_var) {
-        graf_rota_sonucu_temizle(&st->aktif_rota);
-        st->aktif_rota_var = 0;
-    }
-    if (st->aktif_mst_var) {
-        graf_mst_sonucu_temizle(&st->aktif_mst);
-        st->aktif_mst_var = 0;
-    }
-    if (st->aktif_dolasim_var) {
-        graf_dolasim_temizle(&st->aktif_dolasim);
-        st->aktif_dolasim_var = 0;
-    }
+    aktif_harita_sonuclarini_temizle(st);
 
     ok = dfs_mi ? graf_dfs(st->sys->graf, bas, &st->aktif_dolasim)
                 : graf_bfs(st->sys->graf, bas, &st->aktif_dolasim);
@@ -859,8 +1114,9 @@ static void aksiyon_dolasim_calistir(GuiDurum *st, int dfs_mi) {
         size_t pos = 0, i;
         st->aktif_dolasim_var = 1;
         pos += (size_t)snprintf(sonuc + pos, sizeof(sonuc) - pos,
-                                "=== %s GRAF DOLASMA (%s, %zu Sehir) ===\r\n",
-                                st->aktif_dolasim_algo, bas, st->aktif_dolasim.sayi);
+                                "=== %s GRAF DOLAŞMA (%s, %zu Şehir) ===\r\n",
+                                st->aktif_dolasim_algo, st->aktif_dolasim.sehirler[0]->ad,
+                                st->aktif_dolasim.sayi);
         for (i = 0; i < st->aktif_dolasim.sayi && pos + 64 < sizeof(sonuc); i++) {
             pos += (size_t)snprintf(sonuc + pos, sizeof(sonuc) - pos,
                                     "  #%2zu %-14s (%s: %d)\r\n",
@@ -869,10 +1125,10 @@ static void aksiyon_dolasim_calistir(GuiDurum *st, int dfs_mi) {
                                     st->aktif_dolasim.seviye[i]);
         }
         wnd_metin_ayarla(st->t2_sonuc_cikti, sonuc);
-        durum_guncelle(st, "Graf dolasma tamamlandi ve ziyaret sirasi haritada numaralandi.");
+        durum_guncelle(st, "Graf dolaşma tamamlandı ve ziyaret sırası haritada numaralandı.");
     } else {
         graf_dolasim_temizle(&st->aktif_dolasim);
-        wnd_metin_ayarla(st->t2_sonuc_cikti, "[BILGI] Baslangic sehri bulunamadi.");
+        wnd_metin_ayarla(st->t2_sonuc_cikti, "[BİLGİ] Başlangıç şehri bulunamadı.");
     }
 
     InvalidateRect(st->t2_map_canvas, NULL, FALSE);
@@ -880,37 +1136,61 @@ static void aksiyon_dolasim_calistir(GuiDurum *st, int dfs_mi) {
 
 static void aksiyon_graf_duzenle(GuiDurum *st, int islem) {
     char s1[48], s2[48], mes_s[32];
-    char msg[160];
-    double mes;
+    char msg[256];
+    double mes = 0.0;
 
     wnd_metin_al(st->t2_sehir1, s1, sizeof(s1));
     wnd_metin_al(st->t2_sehir2, s2, sizeof(s2));
     wnd_metin_al(st->t2_mesafe, mes_s, sizeof(mes_s));
-    mes = strtod(mes_s, NULL);
+    metin_virgul_temizle(s1);
+    metin_virgul_temizle(s2);
 
     if (islem == 0) {
-        if (s1[0] == '\0') return;
-        if (graf_sehir_ekle(st->sys->graf, s1) != NULL) {
-            snprintf(msg, sizeof(msg), "[GRAF] '%s' sehri eklendi.", s1);
-        } else {
-            snprintf(msg, sizeof(msg), "[HATA] Sehir eklenemedi.");
-        }
-    } else if (islem == 1) {
-        if (s1[0] == '\0' || s2[0] == '\0' || mes <= 0.0) {
-            wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] Gecerli iki sehir ve pozitif mesafe girin.");
+        if (s1[0] == '\0') {
+            wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] Eklenecek şehir adını (Şehir 1) girin.");
             return;
         }
-        if (graf_rota_ekle(st->sys->graf, s1, s2, mes, 1)) {
-            snprintf(msg, sizeof(msg), "[GRAF] '%s <-> %s' (%.1f km) cift yonlu rotasi eklendi.", s1, s2, mes);
+        if (graf_sehir_ara(st->sys->graf, s1) != NULL) {
+            snprintf(msg, sizeof(msg), "[BİLGİ] '%s' şehri ağda zaten mevcut.", s1);
+            wnd_metin_ayarla(st->t2_sonuc_cikti, msg);
+            durum_guncelle(st, msg);
+            return;
+        }
+        if (graf_sehir_ekle(st->sys->graf, s1) != NULL) {
+            aktif_harita_sonuclarini_temizle(st);
+            snprintf(msg, sizeof(msg), "[GRAF] '%s' şehri eklendi.", s1);
         } else {
-            snprintf(msg, sizeof(msg), "[HATA] Rota eklenemedi (ayni sehir veya gecersiz veri).");
+            snprintf(msg, sizeof(msg), "[HATA] Şehir eklenemedi.");
+        }
+    } else if (islem == 1) {
+        int mevcut_rota;
+        if (s1[0] == '\0' || s2[0] == '\0' ||
+            !gui_ondalik_coz(mes_s, &mes) || mes <= 0.0 || mes > 20000.0) {
+            wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] Geçerli iki şehir ve pozitif mesafe (1-20000 km) girin.");
+            return;
+        }
+        if (metin_esit_turkce_duyarsiz(s1, s2)) {
+            wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] Başlangıç ve varış şehri aynı olamaz.");
+            return;
+        }
+        mevcut_rota = (graf_rota_ara(st->sys->graf, s1, s2) != NULL);
+        if (graf_rota_ekle(st->sys->graf, s1, s2, mes, 1)) {
+            aktif_harita_sonuclarini_temizle(st);
+            snprintf(msg, sizeof(msg), "[GRAF] '%s <-> %s' (%.1f km) çift yönlü rotası %s.",
+                     s1, s2, mes, mevcut_rota ? "güncellendi" : "eklendi");
+        } else {
+            snprintf(msg, sizeof(msg), "[HATA] Rota eklenemedi (geçersiz veri).");
         }
     } else {
-        if (s1[0] == '\0' || s2[0] == '\0') return;
+        if (s1[0] == '\0' || s2[0] == '\0') {
+            wnd_metin_ayarla(st->t2_sonuc_cikti, "[HATA] Silinecek rota için Şehir 1 ve Şehir 2 alanlarını doldurun.");
+            return;
+        }
         if (graf_rota_sil(st->sys->graf, s1, s2, 1)) {
-            snprintf(msg, sizeof(msg), "[GRAF] '%s <-> %s' rotasi silindi.", s1, s2);
+            aktif_harita_sonuclarini_temizle(st);
+            snprintf(msg, sizeof(msg), "[GRAF] '%s <-> %s' rotası silindi.", s1, s2);
         } else {
-            snprintf(msg, sizeof(msg), "[BILGI] '%s <-> %s' rotasi bulunamadi.", s1, s2);
+            snprintf(msg, sizeof(msg), "[BİLGİ] '%s <-> %s' rotası bulunamadı.", s1, s2);
         }
     }
 
@@ -932,7 +1212,7 @@ static void aksiyon_liste_sirala(GuiDurum *st) {
 
     if (dizi == NULL || n == 0) {
         free(dizi);
-        wnd_metin_ayarla(st->t4_sirala_sonuc, "[BILGI] Siralanacak kargo yok.");
+        wnd_metin_ayarla(st->t4_sirala_sonuc, "[BİLGİ] Sıralanacak kargo yok.");
         return;
     }
 
@@ -942,20 +1222,29 @@ static void aksiyon_liste_sirala(GuiDurum *st) {
     else { siralama_heapsort(dizi, n, kriter, &metrik); algo_ad = "HeapSort O(n log n)"; }
 
     pos += (size_t)snprintf(cikti + pos, sizeof(cikti) - pos,
-                            "[%s | %zu Kayit] Sure: %.4f ms | Karsilastirma: %llu | Tasima: %llu\r\n"
-                            "Ilk 4 Sonuc: ",
+                            "[%s | %zu Kayıt] Süre: %.4f ms | Karşılaştırma: %llu | Taşıma: %llu\r\n"
+                            "İlk 4 Sonuç: ",
                             algo_ad, n, metrik.sure_ms,
                             metrik.karsilastirma_sayisi, metrik.tasima_sayisi);
     for (i = 0; i < (n < 4 ? n : 4) && pos + 64 < sizeof(cikti); i++) {
-        pos += (size_t)snprintf(cikti + pos, sizeof(cikti) - pos,
-                                "%s(%.1f TL | %.1f kg)%s",
-                                dizi[i]->takip_no, kargo_ucret_hesapla(dizi[i]),
-                                dizi[i]->agirlik_kg, (i + 1 < (n < 4 ? n : 4)) ? ", " : "");
+        if (kriter == SIRALA_ONCELIK_ARTAN) {
+            pos += (size_t)snprintf(cikti + pos, sizeof(cikti) - pos,
+                                    "%s(%s | %.1f TL)%s",
+                                    dizi[i]->takip_no, gui_oncelik_metin(dizi[i]->oncelik),
+                                    kargo_ucret_hesapla(dizi[i]),
+                                    (i + 1 < (n < 4 ? n : 4)) ? ", " : "");
+        } else {
+            pos += (size_t)snprintf(cikti + pos, sizeof(cikti) - pos,
+                                    "%s(%.1f TL | %.1f kg)%s",
+                                    dizi[i]->takip_no, kargo_ucret_hesapla(dizi[i]),
+                                    dizi[i]->agirlik_kg,
+                                    (i + 1 < (n < 4 ? n : 4)) ? ", " : "");
+        }
     }
 
     wnd_metin_ayarla(st->t4_sirala_sonuc, cikti);
     free(dizi);
-    durum_guncelle(st, "Mevcut kargo dizisi secilen algoritma ile basariyla siralandi.");
+    durum_guncelle(st, "Mevcut kargo dizisi seçilen algoritma ile başarıyla sıralandı.");
 }
 
 static void aksiyon_irapor_yaz(GuiDurum *st, int graf_mi) {
@@ -965,36 +1254,38 @@ static void aksiyon_irapor_yaz(GuiDurum *st, int graf_mi) {
         char csv[512];
         arayuz_csv_olustur(ar, csv, sizeof(csv));
         snprintf(buf, sizeof(buf),
-                 "=== IRaporlanabilir ARAYUZU: %s ===\r\n"
-                 "Sehir Sayisi (V): %zu\r\n"
-                 "Yonlu Kenar (2E): %zu\r\n"
-                 "Arayuz CSV Satiri:\r\n%s",
-                 arayuz_tur_adi(ar), st->sys->graf->sehir_sayisi,
+                 "=== IRaporlanabilir ARAYÜZÜ: Dağıtım Ağı Grafı ===\r\n"
+                 "Şehir Sayısı (V): %zu\r\n"
+                 "Yönlü Kenar (2E): %zu\r\n"
+                 "Arayüz CSV Satırı:\r\n%s",
+                 st->sys->graf->sehir_sayisi,
                  st->sys->graf->kenar_sayisi, csv);
+        (void)arayuz_tur_adi(ar);
     } else {
         char takip[32];
         Kargo *k;
         wnd_metin_al(st->t5_takip, takip, sizeof(takip));
         k = hash_ara(st->sys->hash_tablosu, takip);
         if (k == NULL) {
-            snprintf(buf, sizeof(buf), "[BILGI] '%s' takip numarali kargo bulunamadi.", takip);
+            snprintf(buf, sizeof(buf), "[BİLGİ] '%s' takip numaralı kargo bulunamadı.", takip);
         } else {
             const IRaporlanabilir *ar = kargo_rapor_arayuzu(k);
             char csv[512];
             arayuz_csv_olustur(ar, csv, sizeof(csv));
             snprintf(buf, sizeof(buf),
-                     "=== IRaporlanabilir ARAYUZU: %s ===\r\n"
+                     "=== IRaporlanabilir ARAYÜZÜ: %s ===\r\n"
                      "Takip No  : %s (%s)\r\n"
-                     "Gonderici : %s  ->  Alici: %s\r\n"
+                     "Gönderici : %s  ->  Alıcı: %s\r\n"
                      "Rota      : %s -> %s (%.1f km)\r\n"
-                     "Agirlik   : %.2f kg | Oncelik: %s | Durum: %s\r\n"
-                     "Polimorfik Ucret / Sure: %.2f TL / %d saat\r\n"
-                     "Arayuz CSV Satiri:\r\n%s",
-                     arayuz_tur_adi(ar), k->takip_no, kargo_tip_adi(k),
+                     "Ağırlık   : %.2f kg | Öncelik: %s | Durum: %s\r\n"
+                     "Polimorfik Ücret / Süre: %.2f TL / %d saat\r\n"
+                     "Arayüz CSV Satırı:\r\n%s",
+                     gui_tip_adi(k), k->takip_no, gui_tip_adi(k),
                      k->gonderici, k->alici, k->kaynak_sehir, k->hedef_sehir,
-                     k->mesafe_km, k->agirlik_kg, oncelik_metin(k->oncelik),
-                     kargo_durumu_metin(k->durum), kargo_ucret_hesapla(k),
+                     k->mesafe_km, k->agirlik_kg, gui_oncelik_metin(k->oncelik),
+                     gui_durum_metin(k->durum), kargo_ucret_hesapla(k),
                      kargo_teslim_suresi_hesapla(k), csv);
+            (void)arayuz_tur_adi(ar);
         }
     }
     wnd_metin_ayarla(st->t5_rapor_cikti, buf);
@@ -1005,14 +1296,14 @@ static void aksiyon_csv_kaydet(GuiDurum *st, int bildirim_goster) {
     int kk = dosya_kargolari_kaydet(st->sys->kargo_dosyasi, st->sys->kargo_listesi);
     char msg[640];
     snprintf(msg, sizeof(msg),
-             "[KAYIT BASARILI] %d rota '%s' ve %d kargo '%s' dosyasina yazildi.",
+             "[KAYIT BAŞARILI] %d rota '%s' ve %d kargo '%s' dosyasına yazıldı.",
              rk >= 0 ? rk : 0, st->sys->rota_dosyasi,
              kk >= 0 ? kk : 0, st->sys->kargo_dosyasi);
     durum_guncelle(st, msg);
     if (bildirim_goster) {
         wchar_t wmsg[640];
         gui_utf8_to_wide(msg, wmsg, 640);
-        MessageBoxW(st->ana_pencere, wmsg, L"CSV Kayit Basarili", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(st->ana_pencere, wmsg, L"CSV Kayıt Başarılı", MB_OK | MB_ICONINFORMATION);
     }
 }
 
@@ -1052,16 +1343,49 @@ static void gui_yerlesim_hesapla(GuiDurum *st) {
     ch = h - hdr_h - st_h - 30;
 
     /* Tab 0 */
-    konuma_koy(st->t0_kpi_panel, cx, cy, cw, 92);
-    konuma_koy(st->t0_arama_mod, cx, cy + 104, 190, 240);
-    konuma_koy(st->t0_arama_kutu, cx + 198, cy + 104, 200, 28);
-    konuma_koy(st->t0_btn_ara, cx + 406, cy + 103, 82, 30);
-    konuma_koy(st->t0_btn_sifirla, cx + 494, cy + 103, 64, 30);
-    konuma_koy(st->t0_btn_geri_al, cx + cw - 324, cy + 103, 98, 30);
-    konuma_koy(st->t0_btn_rota, cx + cw - 218, cy + 103, 108, 30);
-    konuma_koy(st->t0_btn_sil, cx + cw - 102, cy + 103, 102, 30);
-    konuma_koy(st->t0_liste, cx, cy + 144, cw, ch - 170);
-    konuma_koy(st->t0_bilgi, cx, cy + ch - 20, cw, 20);
+    {
+        int list_y = (cw >= 900) ? (cy + 144) : (cy + 180);
+        konuma_koy(st->t0_kpi_panel, cx, cy, cw, 92);
+        if (cw >= 900) {
+            int kutu_w = cw - 520;
+            if (kutu_w < 140) kutu_w = 140;
+            if (kutu_w > 240) kutu_w = 240;
+            konuma_koy(st->t0_arama_mod, cx, cy + 104, 188, 240);
+            konuma_koy(st->t0_arama_kutu, cx + 194, cy + 104, kutu_w, 28);
+            konuma_koy(st->t0_btn_ara, cx + 200 + kutu_w, cy + 103, 84, 30);
+            konuma_koy(st->t0_btn_sifirla, cx + 290 + kutu_w, cy + 103, 62, 30);
+            konuma_koy(st->t0_btn_geri_al, cx + cw - 328, cy + 103, 102, 30);
+            konuma_koy(st->t0_btn_rota, cx + cw - 218, cy + 103, 108, 30);
+            konuma_koy(st->t0_btn_sil, cx + cw - 102, cy + 103, 102, 30);
+        } else {
+            int kutu_w = cw - 352;
+            if (kutu_w < 100) kutu_w = 100;
+            konuma_koy(st->t0_arama_mod, cx, cy + 104, 184, 240);
+            konuma_koy(st->t0_arama_kutu, cx + 190, cy + 104, kutu_w, 28);
+            konuma_koy(st->t0_btn_ara, cx + 196 + kutu_w, cy + 103, 84, 30);
+            konuma_koy(st->t0_btn_sifirla, cx + cw - 64, cy + 103, 64, 30);
+            konuma_koy(st->t0_btn_geri_al, cx + cw - 328, cy + 140, 102, 30);
+            konuma_koy(st->t0_btn_rota, cx + cw - 218, cy + 140, 108, 30);
+            konuma_koy(st->t0_btn_sil, cx + cw - 102, cy + 140, 102, 30);
+        }
+        konuma_koy(st->t0_liste, cx, list_y, cw, ch - (list_y - cy) - 26);
+        konuma_koy(st->t0_bilgi, cx, cy + ch - 20, cw, 20);
+        if (st->t0_liste != NULL) {
+            int sabit_w = 78 + 106 + 118 + 114 + 66 + 82 + 94 + 82 + 64;
+            int rota_w = (cw - 24) - sabit_w;
+            if (rota_w < 132) rota_w = 132;
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 0, 78);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 1, 106);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 2, 118);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 3, 114);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 4, rota_w);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 5, 66);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 6, 82);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 7, 94);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 8, 82);
+            SendMessageW(st->t0_liste, LVM_SETCOLUMNWIDTH, 9, 64);
+        }
+    }
 
     /* Tab 1 */
     {
@@ -1069,32 +1393,45 @@ static void gui_yerlesim_hesapla(GuiDurum *st) {
         int sag_x = cx + sol_w + 18;
         int sag_w = cw - sol_w - 18;
         int lx = cx + 18, ix = cx + 178, iw = sol_w - 196;
-        int y = cy + 40, step = 32;
+        int step = (ch < 520) ? 29 : 31;
+        int y = cy + 38;
         int half_sag = (sag_w - 40) / 2;
+        int heap_icerik_w = sag_w - 56;
+        int rota_w = heap_icerik_w - (60 + 72 + 62 + 94 + 68);
 
-        konuma_koy(st->t1_sol_kutu, cx + 14, cy + 10, sol_w - 28, 26);
-        konuma_koy(st->t1_sag_kutu, sag_x + 14, cy + 10, sag_w - 28, 26);
+        konuma_koy(st->t1_sol_kutu, cx + 14, cy + 10, sol_w - 28, 24);
+        konuma_koy(st->t1_sag_kutu, sag_x + 14, cy + 10, sag_w - 28, 24);
 
-        konuma_koy(st->t1_takip_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_takip, ix, y, iw, 25); y += step;
-        konuma_koy(st->t1_tip_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_tip, ix, y, iw, 160); y += step;
-        konuma_koy(st->t1_gond_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_gond, ix, y, iw, 25); y += step;
-        konuma_koy(st->t1_alici_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_alici, ix, y, iw, 25); y += step;
-        konuma_koy(st->t1_kaynak_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_kaynak, ix, y, iw, 220); y += step;
-        konuma_koy(st->t1_hedef_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_hedef, ix, y, iw, 220); y += step;
-        konuma_koy(st->t1_agirlik_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_agirlik, ix, y, iw, 25); y += step;
-        konuma_koy(st->t1_oncelik_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_oncelik, ix, y, iw, 140); y += step;
-        konuma_koy(st->t1_konum_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_konum, ix, y, iw, 140); y += step;
-        konuma_koy(st->t1_ek1_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_ek1, ix, y, iw, 25); y += step;
-        konuma_koy(st->t1_ek2_lbl, lx, y + 4, 152, 22); konuma_koy(st->t1_ek2, ix, y, iw, 25); y += step + 4;
-        konuma_koy(st->t1_btn_ekle, lx, y, sol_w - 36, 34); y += 42;
+        konuma_koy(st->t1_takip_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_takip, ix, y, iw, 24); y += step;
+        konuma_koy(st->t1_tip_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_tip, ix, y, iw, 160); y += step;
+        konuma_koy(st->t1_gond_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_gond, ix, y, iw, 24); y += step;
+        konuma_koy(st->t1_alici_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_alici, ix, y, iw, 24); y += step;
+        konuma_koy(st->t1_kaynak_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_kaynak, ix, y, iw, 220); y += step;
+        konuma_koy(st->t1_hedef_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_hedef, ix, y, iw, 220); y += step;
+        konuma_koy(st->t1_agirlik_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_agirlik, ix, y, iw, 24); y += step;
+        konuma_koy(st->t1_oncelik_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_oncelik, ix, y, iw, 140); y += step;
+        konuma_koy(st->t1_konum_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_konum, ix, y, iw, 140); y += step;
+        konuma_koy(st->t1_ek1_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_ek1, ix, y, iw, 24); y += step;
+        konuma_koy(st->t1_ek2_lbl, lx, y + 3, 152, 22); konuma_koy(st->t1_ek2, ix, y, iw, 24); y += step + 3;
+        konuma_koy(st->t1_btn_ekle, lx, y, sol_w - 36, 32); y += 38;
         konuma_koy(st->t1_ekle_cikti, lx, y, sol_w - 36, ch - (y - cy) - 12);
 
-        konuma_koy(st->t1_tepe_panel, sag_x + 16, cy + 42, sag_w - 32, 76);
-        konuma_koy(st->t1_btn_cikar, sag_x + 16, cy + 126, sag_w - 32, 34);
-        konuma_koy(st->t1_btn_teslim, sag_x + 16, cy + 166, half_sag, 32);
-        konuma_koy(st->t1_btn_undo, sag_x + 24 + half_sag, cy + 166, half_sag, 32);
-        konuma_koy(st->t1_heap_liste, sag_x + 16, cy + 206, sag_w - 32, ch - 332);
+        konuma_koy(st->t1_tepe_panel, sag_x + 16, cy + 40, sag_w - 32, 76);
+        konuma_koy(st->t1_btn_cikar, sag_x + 16, cy + 124, sag_w - 32, 34);
+        konuma_koy(st->t1_btn_teslim, sag_x + 16, cy + 164, half_sag, 32);
+        konuma_koy(st->t1_btn_undo, sag_x + 24 + half_sag, cy + 164, half_sag, 32);
+        konuma_koy(st->t1_heap_liste, sag_x + 16, cy + 204, sag_w - 32, ch - 330);
         konuma_koy(st->t1_dagitim_log, sag_x + 16, cy + ch - 116, sag_w - 32, 102);
+
+        if (st->t1_heap_liste != NULL) {
+            if (rota_w < 92) rota_w = 92;
+            SendMessageW(st->t1_heap_liste, LVM_SETCOLUMNWIDTH, 0, 60);
+            SendMessageW(st->t1_heap_liste, LVM_SETCOLUMNWIDTH, 1, 72);
+            SendMessageW(st->t1_heap_liste, LVM_SETCOLUMNWIDTH, 2, 62);
+            SendMessageW(st->t1_heap_liste, LVM_SETCOLUMNWIDTH, 3, 94);
+            SendMessageW(st->t1_heap_liste, LVM_SETCOLUMNWIDTH, 4, rota_w);
+            SendMessageW(st->t1_heap_liste, LVM_SETCOLUMNWIDTH, 5, 68);
+        }
     }
 
     /* Tab 2 */
@@ -1108,14 +1445,14 @@ static void gui_yerlesim_hesapla(GuiDurum *st) {
         konuma_koy(st->t2_map_canvas, cx, cy, map_w, ch);
         konuma_koy(st->t2_sag_kutu, sag_x + 14, cy + 10, sag_w - 28, 26);
 
-        konuma_koy(st->t2_dij_bas_lbl, px, cy + 42, 110, 22);
-        konuma_koy(st->t2_dij_bas, px + 112, cy + 40, pw - 112, 200);
-        konuma_koy(st->t2_dij_var_lbl, px, cy + 74, 110, 22);
-        konuma_koy(st->t2_dij_var, px + 112, cy + 72, pw - 112, 200);
+        konuma_koy(st->t2_dij_bas_lbl, px, cy + 42, 114, 22);
+        konuma_koy(st->t2_dij_bas, px + 116, cy + 40, pw - 116, 200);
+        konuma_koy(st->t2_dij_var_lbl, px, cy + 74, 114, 22);
+        konuma_koy(st->t2_dij_var, px + 116, cy + 72, pw - 116, 200);
         konuma_koy(st->t2_btn_dijkstra, px, cy + 106, pw, 32);
 
-        konuma_koy(st->t2_prim_bas_lbl, px, cy + 150, 110, 22);
-        konuma_koy(st->t2_prim_bas, px + 112, cy + 148, pw - 112, 200);
+        konuma_koy(st->t2_prim_bas_lbl, px, cy + 150, 114, 22);
+        konuma_koy(st->t2_prim_bas, px + 116, cy + 148, pw - 116, 200);
         konuma_koy(st->t2_btn_kruskal, px, cy + 182, half_w, 32);
         konuma_koy(st->t2_btn_prim, px + half_w + 8, cy + 182, half_w, 32);
         konuma_koy(st->t2_btn_bfs, px, cy + 220, half_w, 30);
@@ -1137,33 +1474,59 @@ static void gui_yerlesim_hesapla(GuiDurum *st) {
 
     /* Tab 3 */
     {
-        konuma_koy(st->t3_btn_heap, cx, cy, 132, 34);
-        konuma_koy(st->t3_btn_alici_trie, cx + 138, cy, 132, 34);
-        konuma_koy(st->t3_btn_sehir_trie, cx + 276, cy, 132, 34);
-        konuma_koy(st->t3_btn_hash, cx + 414, cy, 132, 34);
-        konuma_koy(st->t3_btn_bst, cx + 552, cy, 136, 34);
-        konuma_koy(st->t3_onek_lbl, cx + cw - 294, cy + 7, 72, 22);
-        konuma_koy(st->t3_onek_kutu, cx + cw - 220, cy + 3, 112, 28);
-        konuma_koy(st->t3_btn_vurgula, cx + cw - 102, cy, 102, 34);
-        konuma_koy(st->t3_canvas, cx, cy + 46, cw, ch - 46);
+        if (cw >= 960) {
+            konuma_koy(st->t3_btn_heap, cx, cy, 98, 34);
+            konuma_koy(st->t3_btn_alici_trie, cx + 104, cy, 136, 34);
+            konuma_koy(st->t3_btn_sehir_trie, cx + 246, cy, 150, 34);
+            konuma_koy(st->t3_btn_hash, cx + 402, cy, 124, 34);
+            konuma_koy(st->t3_btn_bst, cx + 532, cy, 116, 34);
+            konuma_koy(st->t3_onek_lbl, cx + cw - 314, cy + 7, 88, 22);
+            konuma_koy(st->t3_onek_kutu, cx + cw - 222, cy + 3, 106, 28);
+            konuma_koy(st->t3_btn_vurgula, cx + cw - 110, cy, 110, 34);
+            konuma_koy(st->t3_canvas, cx, cy + 44, cw, ch - 44);
+        } else {
+            int rem = cw - 24;
+            int w0 = (rem * 15) / 100;
+            int w1 = (rem * 22) / 100;
+            int w2 = (rem * 24) / 100;
+            int w3 = (rem * 20) / 100;
+            int w4 = rem - (w0 + w1 + w2 + w3);
+            konuma_koy(st->t3_btn_heap, cx, cy, w0, 32);
+            konuma_koy(st->t3_btn_alici_trie, cx + w0 + 6, cy, w1, 32);
+            konuma_koy(st->t3_btn_sehir_trie, cx + w0 + w1 + 12, cy, w2, 32);
+            konuma_koy(st->t3_btn_hash, cx + w0 + w1 + w2 + 18, cy, w3, 32);
+            konuma_koy(st->t3_btn_bst, cx + w0 + w1 + w2 + w3 + 24, cy, w4, 32);
+            konuma_koy(st->t3_onek_lbl, cx, cy + 42, 88, 22);
+            konuma_koy(st->t3_onek_kutu, cx + 92, cy + 39, 150, 28);
+            konuma_koy(st->t3_btn_vurgula, cx + 250, cy + 37, 116, 32);
+            konuma_koy(st->t3_canvas, cx, cy + 78, cw, ch - 78);
+        }
     }
 
     /* Tab 4 */
     {
-        int ust_h = 122;
+        int genis = (cw >= 950);
+        int ust_h = genis ? 128 : 162;
         int alt_y = cy + ust_h + 14;
         int alt_h = ch - ust_h - 14;
         int sol_w = (cw * 54) / 100;
 
         konuma_koy(st->t4_ust_kutu, cx + 14, cy + 8, cw - 28, 24);
-        konuma_koy(st->t4_algo_lbl, cx + 16, cy + 40, 78, 22);
-        konuma_koy(st->t4_algo, cx + 96, cy + 38, 175, 160);
-        konuma_koy(st->t4_kriter_lbl, cx + 282, cy + 40, 56, 22);
-        konuma_koy(st->t4_kriter, cx + 340, cy + 38, 165, 180);
-        konuma_koy(st->t4_btn_sirala, cx + 516, cy + 36, 134, 30);
-        konuma_koy(st->t4_btn_csv_yukle, cx + cw - 300, cy + 36, 144, 30);
-        konuma_koy(st->t4_btn_deney, cx + cw - 148, cy + 36, 132, 30);
-        konuma_koy(st->t4_sirala_sonuc, cx + 16, cy + 76, cw - 32, 36);
+        konuma_koy(st->t4_algo_lbl, cx + 16, cy + 40, 72, 22);
+        konuma_koy(st->t4_algo, cx + 90, cy + 38, 166, 160);
+        konuma_koy(st->t4_kriter_lbl, cx + 266, cy + 40, 50, 22);
+        konuma_koy(st->t4_kriter, cx + 318, cy + 38, 160, 180);
+        konuma_koy(st->t4_btn_sirala, cx + 488, cy + 36, 120, 30);
+
+        if (genis) {
+            konuma_koy(st->t4_btn_csv_yukle, cx + cw - 294, cy + 36, 138, 30);
+            konuma_koy(st->t4_btn_deney, cx + cw - 148, cy + 36, 132, 30);
+            konuma_koy(st->t4_sirala_sonuc, cx + 16, cy + 74, cw - 32, 44);
+        } else {
+            konuma_koy(st->t4_btn_csv_yukle, cx + 16, cy + 72, 144, 30);
+            konuma_koy(st->t4_btn_deney, cx + 168, cy + 72, 140, 30);
+            konuma_koy(st->t4_sirala_sonuc, cx + 16, cy + 108, cw - 32, 44);
+        }
 
         konuma_koy(st->t4_grafik_canvas, cx, alt_y, sol_w, alt_h);
         konuma_koy(st->t4_perf_liste, cx + sol_w + 16, alt_y, cw - sol_w - 16, alt_h);
@@ -1174,11 +1537,20 @@ static void gui_yerlesim_hesapla(GuiDurum *st) {
         int sol_w = (cw - 18) / 2;
         konuma_koy(st->t5_sol_kutu, cx + 14, cy + 10, sol_w - 28, 26);
 
-        konuma_koy(st->t5_takip_lbl, cx + 18, cy + 50, 82, 22);
-        konuma_koy(st->t5_takip, cx + 104, cy + 47, 136, 27);
-        konuma_koy(st->t5_btn_kargo_rapor, cx + 250, cy + 45, 118, 30);
-        konuma_koy(st->t5_btn_graf_rapor, cx + 374, cy + 45, 108, 30);
-        konuma_koy(st->t5_rapor_cikti, cx + 18, cy + 90, sol_w - 36, ch - 108);
+        if (sol_w >= 460) {
+            konuma_koy(st->t5_takip_lbl, cx + 18, cy + 50, 70, 22);
+            konuma_koy(st->t5_takip, cx + 92, cy + 47, 120, 27);
+            konuma_koy(st->t5_btn_kargo_rapor, cx + 220, cy + 45, 114, 30);
+            konuma_koy(st->t5_btn_graf_rapor, cx + 340, cy + 45, 108, 30);
+            konuma_koy(st->t5_rapor_cikti, cx + 18, cy + 90, sol_w - 36, ch - 108);
+        } else {
+            int btn_w = (sol_w - 42) / 2;
+            konuma_koy(st->t5_takip_lbl, cx + 18, cy + 46, 70, 22);
+            konuma_koy(st->t5_takip, cx + 92, cy + 43, sol_w - 110, 27);
+            konuma_koy(st->t5_btn_kargo_rapor, cx + 18, cy + 78, btn_w, 30);
+            konuma_koy(st->t5_btn_graf_rapor, cx + 24 + btn_w, cy + 78, btn_w, 30);
+            konuma_koy(st->t5_rapor_cikti, cx + 18, cy + 118, sol_w - 36, ch - 136);
+        }
 
         konuma_koy(st->t5_sistem_panel, cx + sol_w + 18, cy, cw - sol_w - 18, ch);
     }
@@ -1420,30 +1792,31 @@ static void kontrolleri_olustur(GuiDurum *st) {
 
     st->hdr_yenile = kontrol_olustur(p, L"BUTTON", "Yenile", btn_st, 0, ID_HDR_YENILE, st->font_kalin);
     st->hdr_kaydet = kontrol_olustur(p, L"BUTTON", "CSV Kaydet", btn_st, 0, ID_HDR_KAYDET, st->font_kalin);
-    st->alt_durum = kontrol_olustur(p, L"STATIC", "[HAZIR] Sistem yuklendi.",
+    st->alt_durum = kontrol_olustur(p, L"STATIC", "[HAZIR] Sistem yüklendi.",
                                     WS_VISIBLE | lbl_st, 0, 999, st->font_kucuk);
 
     /* Tab 0 */
     st->t0_kpi_panel = tuval_olustur(st, ID_T0_KPI_PANEL);
     st->t0_arama_mod = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T0_ARAMA_MOD, st->font_normal);
     cb_ekle_utf8(st->t0_arama_mod, "Hash: Takip No O(1)");
-    cb_ekle_utf8(st->t0_arama_mod, "Ikili Arama: Takip No O(log n)");
-    cb_ekle_utf8(st->t0_arama_mod, "Trie: Alici Oneki O(L)");
-    cb_ekle_utf8(st->t0_arama_mod, "Trie: Sehir Oneki O(L)");
-    cb_ekle_utf8(st->t0_arama_mod, "BST: Agirlik (orn. 5-15)");
-    cb_ekle_utf8(st->t0_arama_mod, "Tum Kayitlar (Liste)");
+    cb_ekle_utf8(st->t0_arama_mod, "İkili Arama: Takip No O(log n)");
+    cb_ekle_utf8(st->t0_arama_mod, "Trie: Alıcı Öneki O(L)");
+    cb_ekle_utf8(st->t0_arama_mod, "Trie: Şehir Öneki O(L)");
+    cb_ekle_utf8(st->t0_arama_mod, "BST: Ağırlık (örn. 5-15)");
+    cb_ekle_utf8(st->t0_arama_mod, "Tüm Kayıtlar (Liste)");
     cb_ekle_utf8(st->t0_arama_mod, "Durum: Beklemede");
-    cb_ekle_utf8(st->t0_arama_mod, "Durum: Dagitimda");
+    cb_ekle_utf8(st->t0_arama_mod, "Durum: Dağıtımda");
     cb_ekle_utf8(st->t0_arama_mod, "Durum: Teslim Edildi");
     SendMessageW(st->t0_arama_mod, CB_SETCURSEL, 5, 0);
 
     st->t0_arama_kutu = kontrol_olustur(p, L"EDIT", "", edt_st, 0, ID_T0_ARAMA_KUTU, st->font_normal);
-    SendMessageW(st->t0_arama_kutu, EM_SETCUEBANNER, TRUE, (LPARAM)L"TRK10001, Ayse, 5-15 veya 4.5 TRK10001...");
+    SendMessageW(st->t0_arama_kutu, EM_SETCUEBANNER, TRUE, (LPARAM)L"TRK10001, Ayşe, 5-15 veya 4.5 TRK10001...");
+    edit_enter_bagla(st->t0_arama_kutu);
     st->t0_btn_ara = kontrol_olustur(p, L"BUTTON", "Ara / Filtre", BS_OWNERDRAW, 0, ID_T0_BTN_ARA, st->font_kalin);
-    st->t0_btn_sifirla = kontrol_olustur(p, L"BUTTON", "Tumu", BS_OWNERDRAW, 0, ID_T0_BTN_SIFIRLA, st->font_kalin);
+    st->t0_btn_sifirla = kontrol_olustur(p, L"BUTTON", "Tümü", BS_OWNERDRAW, 0, ID_T0_BTN_SIFIRLA, st->font_kalin);
     st->t0_btn_geri_al = kontrol_olustur(p, L"BUTTON", "Geri Al (Undo)", BS_OWNERDRAW, 0, ID_T0_BTN_GERI_AL, st->font_kalin);
-    st->t0_btn_rota = kontrol_olustur(p, L"BUTTON", "Rotasini Ciz", BS_OWNERDRAW, 0, ID_T0_BTN_ROTA, st->font_kalin);
-    st->t0_btn_sil = kontrol_olustur(p, L"BUTTON", "Seciliyi Sil", BS_OWNERDRAW, 0, ID_T0_BTN_SIL, st->font_kalin);
+    st->t0_btn_rota = kontrol_olustur(p, L"BUTTON", "Rotasını Çiz", BS_OWNERDRAW, 0, ID_T0_BTN_ROTA, st->font_kalin);
+    st->t0_btn_sil = kontrol_olustur(p, L"BUTTON", "Seçiliyi Sil", BS_OWNERDRAW, 0, ID_T0_BTN_SIL, st->font_kalin);
 
     st->t0_liste = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
                                    WS_CHILD | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
@@ -1454,62 +1827,62 @@ static void kontrolleri_olustur(GuiDurum *st) {
                  LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
     lv_sutun_ekle(st->t0_liste, 0, "Takip No", 86);
     lv_sutun_ekle(st->t0_liste, 1, "Kargo Tipi", 112);
-    lv_sutun_ekle(st->t0_liste, 2, "Gonderici", 120);
-    lv_sutun_ekle(st->t0_liste, 3, "Alici", 120);
+    lv_sutun_ekle(st->t0_liste, 2, "Gönderici", 120);
+    lv_sutun_ekle(st->t0_liste, 3, "Alıcı", 120);
     lv_sutun_ekle(st->t0_liste, 4, "Rota", 162);
-    lv_sutun_ekle(st->t0_liste, 5, "Agirlik", 72);
-    lv_sutun_ekle(st->t0_liste, 6, "Oncelik", 78);
+    lv_sutun_ekle(st->t0_liste, 5, "Ağırlık", 72);
+    lv_sutun_ekle(st->t0_liste, 6, "Öncelik", 78);
     lv_sutun_ekle(st->t0_liste, 7, "Durum", 98);
-    lv_sutun_ekle(st->t0_liste, 8, "Ucret", 86);
-    lv_sutun_ekle(st->t0_liste, 9, "Sure", 72);
+    lv_sutun_ekle(st->t0_liste, 8, "Ücret", 86);
+    lv_sutun_ekle(st->t0_liste, 9, "Süre", 72);
 
     st->t0_bilgi = kontrol_olustur(p, L"STATIC", "", lbl_st, 0, ID_T0_BILGI, st->font_kucuk);
 
     /* Tab 1 */
-    st->t1_sol_kutu = kontrol_olustur(p, L"STATIC", "  Yeni Kargo Kaydi (Polimorfik 3 Alt Sinif)", lbl_st, 0, 0, st->font_kart_baslik);
-    st->t1_sag_kutu = kontrol_olustur(p, L"STATIC", "  Min-Heap Oncelik Kuyrugu ve Dagitima Cikar", lbl_st, 0, 0, st->font_kart_baslik);
+    st->t1_sol_kutu = kontrol_olustur(p, L"STATIC", "  Yeni Kargo Kaydı (Polimorfik 3 Alt Sınıf)", lbl_st, 0, 0, st->font_kart_baslik);
+    st->t1_sag_kutu = kontrol_olustur(p, L"STATIC", "  Min-Heap Öncelik Kuyruğu ve Dağıtıma Çıkar", lbl_st, 0, 0, st->font_kart_baslik);
     st->t1_takip_lbl = kontrol_olustur(p, L"STATIC", "Takip No (OTO=Oto):", lbl_st, 0, 0, st->font_normal);
     st->t1_takip = kontrol_olustur(p, L"EDIT", "OTO", edt_st, 0, ID_T1_TAKIP, st->font_normal);
     st->t1_tip_lbl = kontrol_olustur(p, L"STATIC", "Kargo Tipi:", lbl_st, 0, 0, st->font_normal);
     st->t1_tip = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T1_TIP, st->font_normal);
     cb_ekle_utf8(st->t1_tip, "Standart Kargo");
     cb_ekle_utf8(st->t1_tip, "Ekspres Kargo");
-    cb_ekle_utf8(st->t1_tip, "Kirilabilir Kargo");
+    cb_ekle_utf8(st->t1_tip, "Kırılabilir Kargo");
     SendMessageW(st->t1_tip, CB_SETCURSEL, 1, 0);
 
-    st->t1_gond_lbl = kontrol_olustur(p, L"STATIC", "Gonderici:", lbl_st, 0, 0, st->font_normal);
+    st->t1_gond_lbl = kontrol_olustur(p, L"STATIC", "Gönderici:", lbl_st, 0, 0, st->font_normal);
     st->t1_gond = kontrol_olustur(p, L"EDIT", "Sudem Kavuzkoz", edt_st, 0, ID_T1_GONDERICI, st->font_normal);
-    st->t1_alici_lbl = kontrol_olustur(p, L"STATIC", "Alici:", lbl_st, 0, 0, st->font_normal);
-    st->t1_alici = kontrol_olustur(p, L"EDIT", "Ayse Kaya", edt_st, 0, ID_T1_ALICI, st->font_normal);
-    st->t1_kaynak_lbl = kontrol_olustur(p, L"STATIC", "Kaynak Sehir:", lbl_st, 0, 0, st->font_normal);
+    st->t1_alici_lbl = kontrol_olustur(p, L"STATIC", "Alıcı:", lbl_st, 0, 0, st->font_normal);
+    st->t1_alici = kontrol_olustur(p, L"EDIT", "Ayşe Kaya", edt_st, 0, ID_T1_ALICI, st->font_normal);
+    st->t1_kaynak_lbl = kontrol_olustur(p, L"STATIC", "Kaynak Şehir:", lbl_st, 0, 0, st->font_normal);
     st->t1_kaynak = kontrol_olustur(p, L"COMBOBOX", "", cb_edit, 0, ID_T1_KAYNAK, st->font_normal);
-    st->t1_hedef_lbl = kontrol_olustur(p, L"STATIC", "Hedef Sehir:", lbl_st, 0, 0, st->font_normal);
+    st->t1_hedef_lbl = kontrol_olustur(p, L"STATIC", "Hedef Şehir:", lbl_st, 0, 0, st->font_normal);
     st->t1_hedef = kontrol_olustur(p, L"COMBOBOX", "", cb_edit, 0, ID_T1_HEDEF, st->font_normal);
-    st->t1_agirlik_lbl = kontrol_olustur(p, L"STATIC", "Agirlik (kg):", lbl_st, 0, 0, st->font_normal);
+    st->t1_agirlik_lbl = kontrol_olustur(p, L"STATIC", "Ağırlık (kg):", lbl_st, 0, 0, st->font_normal);
     st->t1_agirlik = kontrol_olustur(p, L"EDIT", "4.5", edt_st, 0, ID_T1_AGIRLIK, st->font_normal);
-    st->t1_oncelik_lbl = kontrol_olustur(p, L"STATIC", "Oncelik Seviyesi:", lbl_st, 0, 0, st->font_normal);
+    st->t1_oncelik_lbl = kontrol_olustur(p, L"STATIC", "Öncelik Seviyesi:", lbl_st, 0, 0, st->font_normal);
     st->t1_oncelik = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T1_ONCELIK, st->font_normal);
     cb_ekle_utf8(st->t1_oncelik, "1 - Acil");
-    cb_ekle_utf8(st->t1_oncelik, "2 - Yuksek");
+    cb_ekle_utf8(st->t1_oncelik, "2 - Yüksek");
     cb_ekle_utf8(st->t1_oncelik, "3 - Normal");
     SendMessageW(st->t1_oncelik, CB_SETCURSEL, 0, 0);
 
     st->t1_konum_lbl = kontrol_olustur(p, L"STATIC", "Liste Konumu:", lbl_st, 0, 0, st->font_normal);
     st->t1_konum = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T1_KONUM, st->font_normal);
     cb_ekle_utf8(st->t1_konum, "Sona Ekle O(1)");
-    cb_ekle_utf8(st->t1_konum, "Basa Ekle O(1)");
+    cb_ekle_utf8(st->t1_konum, "Başa Ekle O(1)");
     cb_ekle_utf8(st->t1_konum, "Araya (Orta) Ekle");
     SendMessageW(st->t1_konum, CB_SETCURSEL, 0, 0);
 
-    st->t1_ek1_lbl = kontrol_olustur(p, L"STATIC", "Hiz Katsayisi:", lbl_st, 0, ID_T1_EK1_LBL, st->font_normal);
+    st->t1_ek1_lbl = kontrol_olustur(p, L"STATIC", "Hız Katsayısı:", lbl_st, 0, ID_T1_EK1_LBL, st->font_normal);
     st->t1_ek1 = kontrol_olustur(p, L"EDIT", "2.0", edt_st, 0, ID_T1_EK1, st->font_normal);
     st->t1_ek2_lbl = kontrol_olustur(p, L"STATIC", "Garanti (Saat):", lbl_st, 0, ID_T1_EK2_LBL, st->font_normal);
     st->t1_ek2 = kontrol_olustur(p, L"EDIT", "12", edt_st, 0, ID_T1_EK2, st->font_normal);
-    st->t1_btn_ekle = kontrol_olustur(p, L"BUTTON", "Kargo Olustur ve Tum Yapilara Ekle", BS_OWNERDRAW, 0, ID_T1_BTN_EKLE, st->font_kalin);
-    st->t1_ekle_cikti = kontrol_olustur(p, L"EDIT", "Formu doldurup yeni kargo olusturabilirsiniz.", ro_st, 0, ID_T1_EKLE_CIKTI, st->font_normal);
+    st->t1_btn_ekle = kontrol_olustur(p, L"BUTTON", "Kargo Oluştur ve Tüm Yapılara Ekle", BS_OWNERDRAW, 0, ID_T1_BTN_EKLE, st->font_kalin);
+    st->t1_ekle_cikti = kontrol_olustur(p, L"EDIT", "Formu doldurup yeni kargo oluşturabilirsiniz.", ro_st, 0, ID_T1_EKLE_CIKTI, st->font_normal);
 
     st->t1_tepe_panel = tuval_olustur(st, ID_T1_TEPE_PANEL);
-    st->t1_btn_cikar = kontrol_olustur(p, L"BUTTON", "En Oncelikliyi Dagitima Cikar (Min-Heap -> FIFO)", BS_OWNERDRAW, 0, ID_T1_BTN_CIKAR, st->font_kalin);
+    st->t1_btn_cikar = kontrol_olustur(p, L"BUTTON", "En Öncelikliyi Dağıtıma Çıkar (Min-Heap -> FIFO)", BS_OWNERDRAW, 0, ID_T1_BTN_CIKAR, st->font_kalin);
     st->t1_btn_teslim = kontrol_olustur(p, L"BUTTON", "Teslim Et (FIFO Dequeue)", BS_OWNERDRAW, 0, ID_T1_BTN_TESLIM, st->font_kucuk);
     st->t1_btn_undo = kontrol_olustur(p, L"BUTTON", "Geri Al (Stack Pop)", BS_OWNERDRAW, 0, ID_T1_BTN_UNDO, st->font_kucuk);
     st->t1_heap_liste = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
@@ -1518,53 +1891,54 @@ static void kontrolleri_olustur(GuiDurum *st) {
                                         GetModuleHandleW(NULL), NULL);
     SendMessageW(st->t1_heap_liste, WM_SETFONT, (WPARAM)st->font_kucuk, TRUE);
     SendMessageW(st->t1_heap_liste, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-    lv_sutun_ekle(st->t1_heap_liste, 0, "Heap Indis", 74);
-    lv_sutun_ekle(st->t1_heap_liste, 1, "Takip No", 82);
-    lv_sutun_ekle(st->t1_heap_liste, 2, "Oncelik", 64);
-    lv_sutun_ekle(st->t1_heap_liste, 3, "Tip", 98);
-    lv_sutun_ekle(st->t1_heap_liste, 4, "Rota", 130);
-    lv_sutun_ekle(st->t1_heap_liste, 5, "Ucret", 76);
-    st->t1_dagitim_log = kontrol_olustur(p, L"EDIT", "Extract-Min ile cikarilan kargo ve Dijkstra rotasi burada goruntulenir.", ro_st, 0, ID_T1_DAGITIM_LOG, st->font_normal);
+    lv_sutun_ekle(st->t1_heap_liste, 0, "Heap İndis", 60);
+    lv_sutun_ekle(st->t1_heap_liste, 1, "Takip No", 72);
+    lv_sutun_ekle(st->t1_heap_liste, 2, "Öncelik", 62);
+    lv_sutun_ekle(st->t1_heap_liste, 3, "Tip", 94);
+    lv_sutun_ekle(st->t1_heap_liste, 4, "Rota", 110);
+    lv_sutun_ekle(st->t1_heap_liste, 5, "Ücret", 68);
+    st->t1_dagitim_log = kontrol_olustur(p, L"EDIT", "Extract-Min ile çıkarılan kargo ve Dijkstra rotası burada görüntülenir.", ro_st, 0, ID_T1_DAGITIM_LOG, st->font_normal);
     t1_tip_etiketleri_guncelle(st);
 
     /* Tab 2 */
     st->t2_map_canvas = tuval_olustur(st, ID_T2_MAP_CANVAS);
-    st->t2_sag_kutu = kontrol_olustur(p, L"STATIC", "  Rota Optimizasyonu & Ag Yonetimi", lbl_st, 0, 0, st->font_kart_baslik);
-    st->t2_dij_bas_lbl = kontrol_olustur(p, L"STATIC", "Baslangic Sehri:", lbl_st, 0, 0, st->font_normal);
+    st->t2_sag_kutu = kontrol_olustur(p, L"STATIC", "  Rota Optimizasyonu & Ağ Yönetimi", lbl_st, 0, 0, st->font_kart_baslik);
+    st->t2_dij_bas_lbl = kontrol_olustur(p, L"STATIC", "Başlangıç Şehri:", lbl_st, 0, 0, st->font_normal);
     st->t2_dij_bas = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T2_DIJ_BAS, st->font_normal);
-    st->t2_dij_var_lbl = kontrol_olustur(p, L"STATIC", "Varis Sehri:", lbl_st, 0, 0, st->font_normal);
+    st->t2_dij_var_lbl = kontrol_olustur(p, L"STATIC", "Varış Şehri:", lbl_st, 0, 0, st->font_normal);
     st->t2_dij_var = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T2_DIJ_VAR, st->font_normal);
-    st->t2_btn_dijkstra = kontrol_olustur(p, L"BUTTON", "Dijkstra En Kisa Yol Hesapla", BS_OWNERDRAW, 0, ID_T2_BTN_DIJKSTRA, st->font_kalin);
-    st->t2_prim_bas_lbl = kontrol_olustur(p, L"STATIC", "Prim Baslangici:", lbl_st, 0, 0, st->font_normal);
+    st->t2_btn_dijkstra = kontrol_olustur(p, L"BUTTON", "Dijkstra En Kısa Yol Hesapla", BS_OWNERDRAW, 0, ID_T2_BTN_DIJKSTRA, st->font_kalin);
+    st->t2_prim_bas_lbl = kontrol_olustur(p, L"STATIC", "Prim/BFS/DFS:", lbl_st, 0, 0, st->font_normal);
     st->t2_prim_bas = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T2_PRIM_BAS, st->font_normal);
     st->t2_btn_kruskal = kontrol_olustur(p, L"BUTTON", "Kruskal MST", BS_OWNERDRAW, 0, ID_T2_BTN_KRUSKAL, st->font_kalin);
     st->t2_btn_prim = kontrol_olustur(p, L"BUTTON", "Prim MST", BS_OWNERDRAW, 0, ID_T2_BTN_PRIM, st->font_kalin);
-    st->t2_btn_bfs = kontrol_olustur(p, L"BUTTON", "BFS Dolasma", BS_OWNERDRAW, 0, ID_T2_BTN_BFS, st->font_kalin);
-    st->t2_btn_dfs = kontrol_olustur(p, L"BUTTON", "DFS Dolasma", BS_OWNERDRAW, 0, ID_T2_BTN_DFS, st->font_kalin);
-    st->t2_sehir1_lbl = kontrol_olustur(p, L"STATIC", "Sehir 1:", lbl_st, 0, 0, st->font_normal);
-    st->t2_sehir1 = kontrol_olustur(p, L"EDIT", "Trabzon", edt_st, 0, ID_T2_SEHIR1, st->font_normal);
-    st->t2_sehir2_lbl = kontrol_olustur(p, L"STATIC", "Sehir 2:", lbl_st, 0, 0, st->font_normal);
-    st->t2_sehir2 = kontrol_olustur(p, L"EDIT", "Samsun", edt_st, 0, ID_T2_SEHIR2, st->font_normal);
+    st->t2_btn_bfs = kontrol_olustur(p, L"BUTTON", "BFS Dolaşma", BS_OWNERDRAW, 0, ID_T2_BTN_BFS, st->font_kalin);
+    st->t2_btn_dfs = kontrol_olustur(p, L"BUTTON", "DFS Dolaşma", BS_OWNERDRAW, 0, ID_T2_BTN_DFS, st->font_kalin);
+    st->t2_sehir1_lbl = kontrol_olustur(p, L"STATIC", "Şehir 1:", lbl_st, 0, 0, st->font_normal);
+    st->t2_sehir1 = kontrol_olustur(p, L"EDIT", "Erzurum", edt_st, 0, ID_T2_SEHIR1, st->font_normal);
+    st->t2_sehir2_lbl = kontrol_olustur(p, L"STATIC", "Şehir 2:", lbl_st, 0, 0, st->font_normal);
+    st->t2_sehir2 = kontrol_olustur(p, L"EDIT", "Trabzon", edt_st, 0, ID_T2_SEHIR2, st->font_normal);
     st->t2_mesafe_lbl = kontrol_olustur(p, L"STATIC", "Mesafe:", lbl_st, 0, 0, st->font_normal);
-    st->t2_mesafe = kontrol_olustur(p, L"EDIT", "330", edt_st, 0, ID_T2_MESAFE, st->font_normal);
-    st->t2_btn_sehir_ekle = kontrol_olustur(p, L"BUTTON", "Sehir Ekle", BS_OWNERDRAW, 0, ID_T2_BTN_SEHIR_EKLE, st->font_kalin);
+    st->t2_mesafe = kontrol_olustur(p, L"EDIT", "290", edt_st, 0, ID_T2_MESAFE, st->font_normal);
+    st->t2_btn_sehir_ekle = kontrol_olustur(p, L"BUTTON", "Şehir Ekle", BS_OWNERDRAW, 0, ID_T2_BTN_SEHIR_EKLE, st->font_kalin);
     st->t2_btn_rota_ekle = kontrol_olustur(p, L"BUTTON", "Rota Ekle", BS_OWNERDRAW, 0, ID_T2_BTN_ROTA_EKLE, st->font_kalin);
     st->t2_btn_rota_sil = kontrol_olustur(p, L"BUTTON", "Rota Sil", BS_OWNERDRAW, 0, ID_T2_BTN_ROTA_SIL, st->font_kalin);
-    st->t2_sonuc_cikti = kontrol_olustur(p, L"EDIT", "Dijkstra veya Kruskal/Prim sonuc detaylari burada gorunur.", ro_st, 0, ID_T2_SONUC_CIKTI, st->font_mono);
+    st->t2_sonuc_cikti = kontrol_olustur(p, L"EDIT", "Dijkstra veya Kruskal/Prim sonuç detayları burada görünür.", ro_st, 0, ID_T2_SONUC_CIKTI, st->font_mono);
 
     /* Tab 3 */
     st->t3_btn_heap = kontrol_olustur(p, L"BUTTON", "1. Min-Heap", BS_OWNERDRAW, 0, ID_T3_BTN_HEAP, st->font_kalin);
-    st->t3_btn_alici_trie = kontrol_olustur(p, L"BUTTON", "2. Alici Trie", BS_OWNERDRAW, 0, ID_T3_BTN_ALICI_TRIE, st->font_kalin);
-    st->t3_btn_sehir_trie = kontrol_olustur(p, L"BUTTON", "3. Sehir Trie", BS_OWNERDRAW, 0, ID_T3_BTN_SEHIR_TRIE, st->font_kalin);
-    st->t3_btn_hash = kontrol_olustur(p, L"BUTTON", "4. Hash Kovalar", BS_OWNERDRAW, 0, ID_T3_BTN_HASH, st->font_kalin);
-    st->t3_btn_bst = kontrol_olustur(p, L"BUTTON", "5. Agirlik BST", BS_OWNERDRAW, 0, ID_T3_BTN_BST, st->font_kalin);
-    st->t3_onek_lbl = kontrol_olustur(p, L"STATIC", "Trie Oneki:", lbl_st, 0, 0, st->font_kalin);
-    st->t3_onek_kutu = kontrol_olustur(p, L"EDIT", "Ayse", edt_st, 0, ID_T3_ONEK_KUTU, st->font_normal);
-    st->t3_btn_vurgula = kontrol_olustur(p, L"BUTTON", "Onek Vurgula", BS_OWNERDRAW, 0, ID_T3_BTN_VURGULA, st->font_kalin);
+    st->t3_btn_alici_trie = kontrol_olustur(p, L"BUTTON", "2. Alıcı Adı (Trie)", BS_OWNERDRAW, 0, ID_T3_BTN_ALICI_TRIE, st->font_kalin);
+    st->t3_btn_sehir_trie = kontrol_olustur(p, L"BUTTON", "3. Hedef Şehir (Trie)", BS_OWNERDRAW, 0, ID_T3_BTN_SEHIR_TRIE, st->font_kalin);
+    st->t3_btn_hash = kontrol_olustur(p, L"BUTTON", "4. Hash Kovaları", BS_OWNERDRAW, 0, ID_T3_BTN_HASH, st->font_kalin);
+    st->t3_btn_bst = kontrol_olustur(p, L"BUTTON", "5. Ağırlık BST", BS_OWNERDRAW, 0, ID_T3_BTN_BST, st->font_kalin);
+    st->t3_onek_lbl = kontrol_olustur(p, L"STATIC", "Trie Öneki:", lbl_st, 0, 0, st->font_kalin);
+    st->t3_onek_kutu = kontrol_olustur(p, L"EDIT", "Ayşe", edt_st, 0, ID_T3_ONEK_KUTU, st->font_normal);
+    edit_enter_bagla(st->t3_onek_kutu);
+    st->t3_btn_vurgula = kontrol_olustur(p, L"BUTTON", "Önek Vurgula", BS_OWNERDRAW, 0, ID_T3_BTN_VURGULA, st->font_kalin);
     st->t3_canvas = tuval_olustur(st, ID_T3_CANVAS);
 
     /* Tab 4 */
-    st->t4_ust_kutu = kontrol_olustur(p, L"STATIC", "  Siralama Algoritmalari & 1k-10k-100k Deneysel Karsilastirma", lbl_st, 0, 0, st->font_kart_baslik);
+    st->t4_ust_kutu = kontrol_olustur(p, L"STATIC", "  Sıralama Algoritmaları & 1k-10k-100k Deneysel Karşılaştırma", lbl_st, 0, 0, st->font_kart_baslik);
     st->t4_algo_lbl = kontrol_olustur(p, L"STATIC", "Algoritma:", lbl_st, 0, 0, st->font_normal);
     st->t4_algo = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T4_ALGO, st->font_normal);
     cb_ekle_utf8(st->t4_algo, "InsertionSort O(n^2)");
@@ -1575,17 +1949,17 @@ static void kontrolleri_olustur(GuiDurum *st) {
 
     st->t4_kriter_lbl = kontrol_olustur(p, L"STATIC", "Kriter:", lbl_st, 0, 0, st->font_normal);
     st->t4_kriter = kontrol_olustur(p, L"COMBOBOX", "", cb_drop, 0, ID_T4_KRITER, st->font_normal);
-    cb_ekle_utf8(st->t4_kriter, "Ucret (Artan)");
-    cb_ekle_utf8(st->t4_kriter, "Ucret (Azalan)");
-    cb_ekle_utf8(st->t4_kriter, "Agirlik (Artan)");
+    cb_ekle_utf8(st->t4_kriter, "Ücret (Artan)");
+    cb_ekle_utf8(st->t4_kriter, "Ücret (Azalan)");
+    cb_ekle_utf8(st->t4_kriter, "Ağırlık (Artan)");
     cb_ekle_utf8(st->t4_kriter, "Takip No (Artan)");
-    cb_ekle_utf8(st->t4_kriter, "Oncelik (Acil->Normal)");
+    cb_ekle_utf8(st->t4_kriter, "Öncelik (Acil->Normal)");
     SendMessageW(st->t4_kriter, CB_SETCURSEL, 0, 0);
 
-    st->t4_btn_sirala = kontrol_olustur(p, L"BUTTON", "Listeyi Sirala", BS_OWNERDRAW, 0, ID_T4_BTN_SIRALA, st->font_kalin);
-    st->t4_btn_csv_yukle = kontrol_olustur(p, L"BUTTON", "CSV Sonuc Yukle", BS_OWNERDRAW, 0, ID_T4_BTN_CSV_YUKLE, st->font_kalin);
+    st->t4_btn_sirala = kontrol_olustur(p, L"BUTTON", "Listeyi Sırala", BS_OWNERDRAW, 0, ID_T4_BTN_SIRALA, st->font_kalin);
+    st->t4_btn_csv_yukle = kontrol_olustur(p, L"BUTTON", "CSV Sonuç Yükle", BS_OWNERDRAW, 0, ID_T4_BTN_CSV_YUKLE, st->font_kalin);
     st->t4_btn_deney = kontrol_olustur(p, L"BUTTON", "Yeni Deney (100k)", BS_OWNERDRAW, 0, ID_T4_BTN_DENEY, st->font_kalin);
-    st->t4_sirala_sonuc = kontrol_olustur(p, L"EDIT", "Secilen siralama algoritmasinin sure, karsilastirma ve tasima sonucu burada gorunur.", ro_st, 0, ID_T4_SIRALA_SONUC, st->font_normal);
+    st->t4_sirala_sonuc = kontrol_olustur(p, L"EDIT", "Seçilen sıralama algoritmasının süre, karşılaştırma ve taşıma sonucu burada görünür.", ro_st, 0, ID_T4_SIRALA_SONUC, st->font_normal);
     st->t4_grafik_canvas = tuval_olustur(st, ID_T4_GRAFIK_CANVAS);
 
     st->t4_perf_liste = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
@@ -1594,17 +1968,18 @@ static void kontrolleri_olustur(GuiDurum *st) {
                                         GetModuleHandleW(NULL), NULL);
     SendMessageW(st->t4_perf_liste, WM_SETFONT, (WPARAM)st->font_kucuk, TRUE);
     SendMessageW(st->t4_perf_liste, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-    lv_sutun_ekle(st->t4_perf_liste, 0, "Olcek (N)", 68);
-    lv_sutun_ekle(st->t4_perf_liste, 1, "Algoritma / Yapi", 136);
-    lv_sutun_ekle(st->t4_perf_liste, 2, "Sure", 82);
-    lv_sutun_ekle(st->t4_perf_liste, 3, "Karsilastirma", 84);
-    lv_sutun_ekle(st->t4_perf_liste, 4, "Tasima", 74);
+    lv_sutun_ekle(st->t4_perf_liste, 0, "Ölçek (N)", 64);
+    lv_sutun_ekle(st->t4_perf_liste, 1, "Algoritma / Yapı", 122);
+    lv_sutun_ekle(st->t4_perf_liste, 2, "Süre", 68);
+    lv_sutun_ekle(st->t4_perf_liste, 3, "Karşılaştırma", 82);
+    lv_sutun_ekle(st->t4_perf_liste, 4, "Taşıma", 72);
     lv_sutun_ekle(st->t4_perf_liste, 5, "Notlar", 120);
 
     /* Tab 5 */
-    st->t5_sol_kutu = kontrol_olustur(p, L"STATIC", "  IRaporlanabilir Arayuzu Inceleyicisi (OOP Interface)", lbl_st, 0, 0, st->font_kart_baslik);
+    st->t5_sol_kutu = kontrol_olustur(p, L"STATIC", "  IRaporlanabilir Arayüzü İnceleyicisi (OOP Interface)", lbl_st, 0, 0, st->font_kart_baslik);
     st->t5_takip_lbl = kontrol_olustur(p, L"STATIC", "Takip No:", lbl_st, 0, 0, st->font_normal);
     st->t5_takip = kontrol_olustur(p, L"EDIT", "TRK10001", edt_st, 0, ID_T5_TAKIP, st->font_normal);
+    edit_enter_bagla(st->t5_takip);
     st->t5_btn_kargo_rapor = kontrol_olustur(p, L"BUTTON", "Kargo Raporla", BS_OWNERDRAW, 0, ID_T5_BTN_KARGO_RAPOR, st->font_kalin);
     st->t5_btn_graf_rapor = kontrol_olustur(p, L"BUTTON", "Graf Raporla", BS_OWNERDRAW, 0, ID_T5_BTN_GRAF_RAPOR, st->font_kalin);
     st->t5_rapor_cikti = kontrol_olustur(p, L"EDIT", "", ro_st, 0, ID_T5_RAPOR_CIKTI, st->font_mono);
@@ -1633,9 +2008,9 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             aksiyon_irapor_yaz(st, 0);
             gui_sekme_degistir(st, 0);
             if (st->sys->rota_dosya_eksik || st->sys->kargo_dosya_eksik) {
-                durum_guncelle(st, "[UYARI] CSV veri dosyasi bulunamadi! Program cokmeden bos yapilarla devam ediyor.");
+                durum_guncelle(st, "[UYARI] CSV veri dosyası bulunamadı! Program çökmeden boş yapılarla devam ediyor.");
             } else {
-                durum_guncelle(st, "[HAZIR] Final v1.0 Win32 GUI acildi. Tum veri yapilari senkronize.");
+                durum_guncelle(st, "[HAZIR] Final v1.0 Win32 GUI açıldı. Tüm veri yapıları senkronize.");
             }
             return 0;
 
@@ -1713,7 +2088,7 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                     RECT t2 = { 16, 46, 212, 70 };
                     gui_metin_yaz_utf8(hdc, t1, "KARGO & ROTA", DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                                        RGB(255, 255, 255), st->font_baslik);
-                    gui_metin_yaz_utf8(hdc, t2, "BLG203 Veri Yapilari v1.0",
+                    gui_metin_yaz_utf8(hdc, t2, "BLG203 Veri Yapıları v1.0",
                                        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                                        RGB(254, 202, 202), st->font_kucuk);
                 }
@@ -1728,7 +2103,7 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                                        RGB(255, 255, 255), st->font_kalin);
                     gui_metin_yaz_utf8(hdc, f2, "No: 241201023 (BM)", DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                                        RGB(148, 163, 184), st->font_kucuk);
-                    gui_metin_yaz_utf8(hdc, f3, "ISO C99 | 0 Sizinti", DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                    gui_metin_yaz_utf8(hdc, f3, "ISO C99 | 0 Sızıntı", DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                                        RGB(52, 211, 153), st->font_kucuk);
                 }
 
@@ -1766,7 +2141,8 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                         RECT r2 = { cx + mw + 16, cy, cx + cw, cy + ch };
                         gui_yuvarlak_kutu_ciz(hdc, r2, RENK_KART_BG, RENK_KENARLIK, 10);
                     } else if (st->aktif_sekme == 4) {
-                        RECT r1 = { cx, cy, cx + cw, cy + 122 };
+                        int ust_h = (cw >= 950) ? 128 : 162;
+                        RECT r1 = { cx, cy, cx + cw, cy + ust_h };
                         gui_yuvarlak_kutu_ciz(hdc, r1, RENK_KART_BG, RENK_KENARLIK, 10);
                     } else if (st->aktif_sekme == 5) {
                         int sw = (cw - 18) / 2;
@@ -1795,7 +2171,7 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             }
             if (id == ID_HDR_YENILE) {
                 tum_verileri_tazele(st);
-                durum_guncelle(st, "[YENILENDI] Tum ekranlar guncel veri yapilariyla senkronize edildi.");
+                durum_guncelle(st, "[YENİLENDİ] Tüm ekranlar güncel veri yapılarıyla senkronize edildi.");
                 return 0;
             }
             if (id == ID_HDR_KAYDET) {
@@ -1829,7 +2205,7 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                 char takip[32];
                 Kargo *k;
                 if (sec < 0) {
-                    durum_guncelle(st, "[UYARI] Rotasini cizmek icin listeden bir kargo secin.");
+                    durum_guncelle(st, "[UYARI] Rotasını çizmek için listeden bir kargo seçin.");
                     return 0;
                 }
                 {
@@ -1888,8 +2264,10 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             if (id == ID_T2_BTN_ROTA_SIL) { aksiyon_graf_duzenle(st, 2); return 0; }
 
             if ((id >= ID_T3_BTN_HEAP && id <= ID_T3_BTN_HASH) || id == ID_T3_BTN_BST) {
-                st->gorsel_mod = (id == ID_T3_BTN_BST) ? 4 : (id - ID_T3_BTN_HEAP);
-                wnd_metin_al(st->t3_onek_kutu, st->trie_vurgulanan_onek, sizeof(st->trie_vurgulanan_onek));
+                int eski = st->gorsel_mod;
+                int yeni = (id == ID_T3_BTN_BST) ? 4 : (id - ID_T3_BTN_HEAP);
+                st->gorsel_mod = yeni;
+                t3_trie_mod_senkronize(st, eski, yeni);
                 InvalidateRect(st->t3_btn_heap, NULL, FALSE);
                 InvalidateRect(st->t3_btn_alici_trie, NULL, FALSE);
                 InvalidateRect(st->t3_btn_sehir_trie, NULL, FALSE);
@@ -1900,8 +2278,13 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             }
             if (id == ID_T3_BTN_VURGULA) {
                 wnd_metin_al(st->t3_onek_kutu, st->trie_vurgulanan_onek, sizeof(st->trie_vurgulanan_onek));
-                if (st->gorsel_mod != 1 && st->gorsel_mod != 2) {
+                if (st->gorsel_mod == 2) {
+                    guvenli_strncpy(st->trie_sehir_onek, st->trie_vurgulanan_onek, sizeof(st->trie_sehir_onek));
+                    wnd_metin_ayarla(st->t3_onek_lbl, "Şehir Öneki:");
+                } else {
                     st->gorsel_mod = 1;
+                    guvenli_strncpy(st->trie_alici_onek, st->trie_vurgulanan_onek, sizeof(st->trie_alici_onek));
+                    wnd_metin_ayarla(st->t3_onek_lbl, "Alıcı Öneki:");
                 }
                 InvalidateRect(st->t3_btn_heap, NULL, FALSE);
                 InvalidateRect(st->t3_btn_alici_trie, NULL, FALSE);
@@ -1917,13 +2300,13 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
             }
             if (id == ID_T4_BTN_CSV_YUKLE) {
                 t4_perf_csv_yukle(st);
-                durum_guncelle(st, "[YUKLENDI] performans_sonuclari.csv olcumleri grafik ve tabloya yuklendi.");
+                durum_guncelle(st, "[YÜKLENDİ] performans_sonuclari.csv ölçümleri grafik ve tabloya yüklendi.");
                 return 0;
             }
             if (id == ID_T4_BTN_DENEY) {
                 int ans = MessageBoxW(hwnd,
-                                      L"1.000, 10.000 ve 100.000 kayit uzerinde canli deney calistirilsin mi?\n(~8-10 saniye surebilir.)",
-                                      L"Canli Performans Deneyi", MB_YESNO | MB_ICONQUESTION);
+                                      L"1.000, 10.000 ve 100.000 kayıt üzerinde canlı deney çalıştırılsın mı?\n(~8-10 saniye sürebilir.)",
+                                      L"Canlı Performans Deneyi", MB_YESNO | MB_ICONQUESTION);
                 if (ans == IDYES) {
                     char yol[256];
                     HCURSOR old_cur = SetCursor(LoadCursorW(NULL, MAKEINTRESOURCEW(32514)));
@@ -1931,7 +2314,7 @@ static LRESULT CALLBACK ana_pencere_proc(HWND hwnd, UINT msg, WPARAM wParam, LPA
                     performans_deneyi_calistir(yol, 0);
                     t4_perf_csv_yukle(st);
                     SetCursor(old_cur);
-                    durum_guncelle(st, "[TAMAMLANDI] 1k / 10k / 100k deneysel olcumleri guncellendi.");
+                    durum_guncelle(st, "[TAMAMLANDI] 1k / 10k / 100k deneysel ölçümleri güncellendi.");
                 }
                 return 0;
             }
@@ -1992,7 +2375,9 @@ int gui_baslat(KargoSistemi *sys) {
     }
     st->sys = sys;
     st->hover_nav = -1;
-    guvenli_strncpy(st->trie_vurgulanan_onek, "Ayse", sizeof(st->trie_vurgulanan_onek));
+    guvenli_strncpy(st->trie_alici_onek, "Ayşe", sizeof(st->trie_alici_onek));
+    guvenli_strncpy(st->trie_sehir_onek, "An", sizeof(st->trie_sehir_onek));
+    guvenli_strncpy(st->trie_vurgulanan_onek, st->trie_alici_onek, sizeof(st->trie_vurgulanan_onek));
 
     st->font_baslik = font_yap(-21, FW_BOLD, L"Segoe UI");
     st->font_altbaslik = font_yap(-14, FW_SEMIBOLD, L"Segoe UI");
@@ -2037,7 +2422,7 @@ int gui_baslat(KargoSistemi *sys) {
 
         st->ana_pencere = CreateWindowExW(
             0, SINIF_ANA,
-            L"BLG203 Kargo Dagitim ve Rota Optimizasyon Sistemi (Final v1.0 - Win32 GUI)",
+            L"BLG203 Kargo Dağıtım ve Rota Optimizasyon Sistemi (Final v1.0 - Win32 GUI)",
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             wx, wy, win_w, win_h,
             NULL, NULL, GetModuleHandleW(NULL), st);
@@ -2050,9 +2435,9 @@ int gui_baslat(KargoSistemi *sys) {
         if (sys->rota_dosya_eksik || sys->kargo_dosya_eksik) {
             MessageBoxW(
                 st->ana_pencere,
-                L"Acilis CSV veri dosyalarindan biri veya ikisi bulunamadi (veri/rotalar.csv, veri/kargolar.csv).\n\n"
-                L"Program cokmeden bos dagitim agi / bos kargo listesi ile devam ediyor; yeni kayit ekleyip cikista kaydedebilirsiniz.",
-                L"BLG203 Veri Dosyasi Uyarisi",
+                L"Açılış CSV veri dosyalarından biri veya ikisi bulunamadı (veri/rotalar.csv, veri/kargolar.csv).\n\n"
+                L"Program çökmeden boş dağıtım ağı / boş kargo listesi ile devam ediyor; yeni kayıt ekleyip çıkışta kaydedebilirsiniz.",
+                L"BLG203 Veri Dosyası Uyarısı",
                 MB_OK | MB_ICONWARNING);
         }
 

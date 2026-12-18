@@ -1,14 +1,15 @@
 TakipNo,Tip,Gonderici,Alici,KaynakSehir,HedefSehir,AgirlikKg,MesafeKm,Oncelik,Durum,EkAlan1,EkAlan2
-TRK10001,1,Ahmet Yilmaz,Ayse Kaya,Istanbul,Ankara,4.50,450.00,1,0,2.00,12
+TRK11001,0,Sudem Kavuzkoz,Ayse Kaya,Ankara,Bursa,15.00,385.00,1,0,1,0
+TRK10001,1,Ahmet Yilmaz,Ayse Kaya,Istanbul,Ankara,4.50,450.00,1,1,2.00,12
 TRK10002,0,Mehmet Demir,Elif Celik,Bursa,Izmir,12.00,330.00,3,0,1,0
-TRK10003,1,Zeynep Sahin,Can Yildiz,Ankara,Antalya,2.80,560.00,1,0,2.50,12
+TRK10003,1,Zeynep Sahin,Can Yildiz,Ankara,Antalya,2.80,560.00,1,1,2.50,12
 TRK10004,0,Burak Ozturk,Selin Aydin,Istanbul,Bursa,7.20,155.00,2,0,0,0
-TRK10005,0,Emre Arslan,Deniz Dogan,Konya,Adana,18.50,355.00,3,1,1,0
+TRK10005,0,Emre Arslan,Deniz Dogan,Konya,Adana,18.50,355.00,3,2,1,0
 TRK10006,1,Ece Kilic,Mert Aslan,Izmir,Antalya,5.10,455.00,2,0,1.80,18
 TRK10007,0,Kaan Kara,Irem Koc,Ankara,Kayseri,9.40,320.00,3,2,0,0
 TRK10008,1,Berk Kurt,Melis Ozdemir,Adana,Gaziantep,3.20,220.00,1,0,2.00,12
 TRK10009,0,Yusuf Polat,Derya Acar,Eskisehir,Ankara,14.60,235.00,2,0,1,0
-TRK10010,1,Hakan Cetin,Asli Guler,Istanbul,Izmir,6.00,480.00,1,1,2.00,16
+TRK10010,1,Hakan Cetin,Asli Guler,Istanbul,Izmir,6.00,480.00,1,2,2.00,16
 TRK10011,0,Oguz Yilmaz,Fatma Kaya,Bursa,Eskisehir,8.30,150.00,3,0,0,0
 TRK10012,0,Tarik Demir,Zeynep Celik,Ankara,Samsun,21.00,405.00,2,0,1,0
 TRK10013,1,Ayse Sahin,Burak Yildiz,Kayseri,Gaziantep,1.90,315.00,1,0,2.50,12

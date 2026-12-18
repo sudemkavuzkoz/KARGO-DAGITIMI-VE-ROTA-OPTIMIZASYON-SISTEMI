@@ -25,6 +25,7 @@ typedef struct TeslimatKuyrugu {
 
 TeslimatKuyrugu *kuyruk_olustur(void);
 int kuyruk_enqueue(TeslimatKuyrugu *q, Kargo *kargo);
+int kuyruk_enqueue_on(TeslimatKuyrugu *q, Kargo *kargo);
 Kargo *kuyruk_dequeue(TeslimatKuyrugu *q);
 Kargo *kuyruk_peek(const TeslimatKuyrugu *q);
 int kuyruk_bos_mu(const TeslimatKuyrugu *q);

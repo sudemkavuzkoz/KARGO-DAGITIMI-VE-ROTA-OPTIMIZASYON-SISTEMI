@@ -21,8 +21,8 @@ int WINAPI WinMain(HINSTANCE hInstance,
     sistem = sistem_olustur(NULL, NULL);
     if (sistem == NULL) {
         MessageBoxW(NULL,
-                    L"Kargo sistemi baslatilamadi (bellek yetersiz).",
-                    L"BLG203 Sistem Hatasi",
+                    L"Kargo sistemi başlatılamadı (bellek yetersiz).",
+                    L"BLG203 Sistem Hatası",
                     MB_OK | MB_ICONERROR);
         return 1;
     }

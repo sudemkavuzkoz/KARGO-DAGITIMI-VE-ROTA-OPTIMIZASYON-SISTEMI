@@ -37,6 +37,26 @@ int kuyruk_enqueue(TeslimatKuyrugu *q, Kargo *kargo) {
     return 1;
 }
 
+int kuyruk_enqueue_on(TeslimatKuyrugu *q, Kargo *kargo) {
+    KuyrukDugum *yeni;
+
+    if (q == NULL || kargo == NULL) {
+        return 0;
+    }
+    yeni = (KuyrukDugum *)malloc(sizeof(KuyrukDugum));
+    if (yeni == NULL) {
+        return 0;
+    }
+    yeni->veri = kargo;
+    yeni->sonraki = q->on;
+    q->on = yeni;
+    if (q->arka == NULL) {
+        q->arka = yeni;
+    }
+    q->boyut++;
+    return 1;
+}
+
 Kargo *kuyruk_dequeue(TeslimatKuyrugu *q) {
     KuyrukDugum *eski;
     Kargo *veri;

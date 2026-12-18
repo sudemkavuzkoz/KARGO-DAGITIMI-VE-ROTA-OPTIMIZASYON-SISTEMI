@@ -63,6 +63,8 @@ void sistem_kargo_yapilardan_cikar(KargoSistemi *sys, Kargo *kargo);
 
 /* Yeni kargo ekler ve islemi geri-al yigitina iter. Basarida 1 doner (nesnenin sahibi sistem olur). */
 int sistem_kargo_ekle(KargoSistemi *sys, Kargo *kargo, EklemeKonumu konum, size_t indeks);
+/* Hash tablosu ve geri-al gecmisiyle cakismayan otomatik takip numarasi uretir. */
+void sistem_otomatik_takip_no_uret(const KargoSistemi *sys, char *tampon, size_t boyut);
 /* Takip no ile kargoyu siler; nesne geri-al yigitinda saklanir (Geri Al ile geri gelebilir). */
 int sistem_kargo_sil(KargoSistemi *sys, const char *takip_no);
 /* Min-Heap'ten en oncelikli kargoyu cikarir, "Dagitimda" yapar ve Teslimat Kuyruguna ekler. */

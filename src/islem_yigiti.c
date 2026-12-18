@@ -25,6 +25,7 @@ const char *islem_tipi_metin(IslemTipi tip) {
         case ISLEM_EKLE: return "Kargo Eklendi";
         case ISLEM_SIL: return "Kargo Silindi";
         case ISLEM_DAGITIMA_CIKAR: return "Dagitima Cikarildi";
+        case ISLEM_TESLIM_ET: return "Teslim Edildi";
         default: return "Bilinmeyen Islem";
     }
 }
@@ -91,6 +92,20 @@ const IslemKaydi *yigit_peek(const IslemYigiti *y) {
 
 int yigit_bos_mu(const IslemYigiti *y) {
     return y == NULL || y->boyut == 0;
+}
+
+int yigit_takip_var_mi(const IslemYigiti *y, const char *takip_no) {
+    size_t i;
+    if (y == NULL || takip_no == NULL || takip_no[0] == '\0') {
+        return 0;
+    }
+    for (i = 0; i < y->boyut; i++) {
+        if (y->dizi[i].kargo != NULL &&
+            metin_esit_duyarsiz(y->dizi[i].kargo->takip_no, takip_no)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void yigit_yazdir(const IslemYigiti *y, size_t limit) {

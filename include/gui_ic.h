@@ -252,19 +252,24 @@ typedef struct GuiDurum {
     int aktif_dolasim_var;
     char aktif_dolasim_algo[16];
 
-    int gorsel_mod; /* 0: Heap, 1: Alici Trie, 2: Sehir Trie, 3: Hash, 4: Agirlik BST */
+    int gorsel_mod; /* 0: Heap, 1: Alici Trie, 2: Hedef Sehir Trie, 3: Hash, 4: Agirlik BST */
     char trie_vurgulanan_onek[64];
+    char trie_alici_onek[64];
+    char trie_sehir_onek[64];
 
     GuiPerfSatir perf_satirlar[MAX_PERF_SATIR];
     size_t perf_satir_sayisi;
     char son_durum_mesaji[640];
 } GuiDurum;
 
-/* UTF-8 <-> UTF-16 yardimcilari ve ortak GDI yardimcilari */
+/* UTF-8 <-> UTF-16 yardimcilari ve ortak GDI/etiket yardimcilari */
 void gui_utf8_to_wide(const char *utf8, wchar_t *wbuf, int wcap);
 void gui_wide_to_utf8(const wchar_t *wide, char *ubuf, int ucap);
 void gui_yuvarlak_kutu_ciz(HDC hdc, RECT rc, COLORREF dolgu, COLORREF kenar, int yaricap);
 void gui_metin_yaz_utf8(HDC hdc, RECT rc, const char *utf8, UINT format, COLORREF renk, HFONT font);
+const char *gui_tip_adi(const Kargo *k);
+const char *gui_oncelik_metin(OncelikSeviyesi oncelik);
+const char *gui_durum_metin(KargoDurumu durum);
 
 /* src/gui_gorsel.c icindeki ozel GDI cizim fonksiyonlari */
 void gui_ciz_kpi_kartlari(HDC hdc, RECT alan, const GuiDurum *st);

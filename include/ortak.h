@@ -39,6 +39,11 @@ void konsol_utf8_ayarla(void);
 char *guvenli_strdup(const char *kaynak);
 void guvenli_strncpy(char *hedef, const char *kaynak, size_t boyut);
 int metin_esit_duyarsiz(const char *a, const char *b);
+void metin_turkce_katla(const char *girdi, char *cikti, size_t boyut);
+int metin_esit_turkce_duyarsiz(const char *a, const char *b);
+int metin_icerir_turkce_duyarsiz(const char *metin, const char *aranan);
+void metin_bosluk_kirp(char *metin);
+void metin_virgul_temizle(char *metin);
 void satir_sonu_temizle(char *metin);
 
 /* Enum -> okunabilir metin donusturuculeri. */

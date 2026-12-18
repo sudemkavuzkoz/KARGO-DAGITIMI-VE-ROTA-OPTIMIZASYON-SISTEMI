@@ -456,6 +456,8 @@ static void test_v9_liste_yigit_kuyruk_bst_bfs_dfs_ikili_arama(void) {
     Kargo *aralik_sonuc[8];
     SehirGrafi *g;
     DolasimSonucu ds;
+    MstSonucu mst_k;
+    MstSonucu mst_p;
     Kargo *sirali_dizi[5];
     SiralaMetrik m_ikili;
     KargoSistemi *sys;
@@ -519,15 +521,22 @@ static void test_v9_liste_yigit_kuyruk_bst_bfs_dfs_ikili_arama(void) {
 
     kargo_yok_et(k1); kargo_yok_et(k2); kargo_yok_et(k3); kargo_yok_et(k4); kargo_yok_et(k5);
 
-    /* 4. Graf BFS ve DFS */
+    /* 4. Graf BFS, DFS ve Turkce sehir eslesmesi + tek yonlu MST + gecersiz Prim */
     g = graf_olustur();
     graf_rota_ekle(g, "Istanbul", "Ankara", 450.0, 1);
     graf_rota_ekle(g, "Ankara", "Konya", 260.0, 1);
     graf_rota_ekle(g, "Istanbul", "Bursa", 155.0, 1);
+    assert(graf_sehir_ara(g, "\xc4\xb0stanbul") != NULL);
     assert(graf_bfs(g, "Istanbul", &ds) == 1 && ds.sayi == 4);
     graf_dolasim_temizle(&ds);
     assert(graf_dfs(g, "Istanbul", &ds) == 1 && ds.sayi == 4);
     graf_dolasim_temizle(&ds);
+    assert(graf_mst_prim(g, "OlmayanSehir", &mst_p) == 0);
+    graf_mst_sonucu_temizle(&mst_p);
+    assert(graf_sehir_ekle(g, "Trabzon") != NULL);
+    assert(graf_rota_ekle(g, "Trabzon", "Ankara", 720.0, 0) == 1);
+    assert(graf_mst_kruskal(g, &mst_k) == 1 && mst_k.tum_ag_bagli_mi == 1 && mst_k.kenar_sayisi == 4);
+    graf_mst_sonucu_temizle(&mst_k);
     graf_yok_et(g);
 
     /* 5. Entegre KargoSistemi: Ekle -> Dagitima Cikar (FIFO Kuyruk) -> Teslim Et -> Sil -> Geri Al (Stack) */
@@ -548,10 +557,36 @@ static void test_v9_liste_yigit_kuyruk_bst_bfs_dfs_ikili_arama(void) {
     assert(sistem_geri_al(sys, undo_msg, sizeof(undo_msg)) == 1);
     assert(cikarilan->durum == DURUM_BEKLEMEDE);
 
+    /* Teslim Et + Geri Al: teslim edilen kargo FIFO kuyrugun basina geri donmeli */
+    if (kuyruk_peek(sys->teslimat_kuyrugu) != NULL) {
+        Kargo *ilk_on = kuyruk_peek(sys->teslimat_kuyrugu);
+        Kargo *teslim = sistem_teslim_et(sys);
+        assert(teslim == ilk_on && teslim->durum == DURUM_TESLIM_EDILDI);
+        assert(sistem_geri_al(sys, undo_msg, sizeof(undo_msg)) == 1);
+        assert(teslim->durum == DURUM_DAGITIMDA);
+        assert(kuyruk_peek(sys->teslimat_kuyrugu) == ilk_on);
+    }
+
     assert(sistem_kargo_sil(sys, "TRK-UNDO1") == 1);
     assert(hash_ara(sys->hash_tablosu, "TRK-UNDO1") == NULL);
     assert(sistem_geri_al(sys, undo_msg, sizeof(undo_msg)) == 1);
     assert(hash_ara(sys->hash_tablosu, "TRK-UNDO1") == ek_kargo);
+
+    /* Silinen otomatik takip no OTO uretiminde tekrar verilmemeli (Undo cakismasi onlenmeli) */
+    {
+        char oto1[24], oto2[24];
+        Kargo *oto_k;
+        sistem_otomatik_takip_no_uret(sys, oto1, sizeof(oto1));
+        oto_k = standart_kargo_olustur(oto1, "G", "A", "Istanbul", "Ankara",
+                                       3.0, 450.0, ONCELIK_NORMAL, DURUM_BEKLEMEDE,
+                                       sys->sonraki_kayit_sirasi++, 1);
+        assert(sistem_kargo_ekle(sys, oto_k, EKLE_SONA, 0) == 1);
+        assert(sistem_kargo_sil(sys, oto1) == 1);
+        sistem_otomatik_takip_no_uret(sys, oto2, sizeof(oto2));
+        assert(strcmp(oto1, oto2) != 0);
+        assert(sistem_geri_al(sys, undo_msg, sizeof(undo_msg)) == 1);
+        assert(hash_ara(sys->hash_tablosu, oto1) == oto_k);
+    }
 
     assert(sistem_kargo_sil(sys, "TRK-UNDO1") == 1);
     assert(yigit_peek(sys->islem_yigiti) != NULL);
@@ -559,6 +594,17 @@ static void test_v9_liste_yigit_kuyruk_bst_bfs_dfs_ikili_arama(void) {
         assert(sistem_teslim_et(sys) != NULL);
     }
     sistem_yok_et(sys);
+
+    /* Yardimci Turkce metin katlama ve kirpma dogrulamalari */
+    {
+        char buf[32] = "  Deneme, Test  ";
+        metin_bosluk_kirp(buf);
+        assert(strcmp(buf, "Deneme, Test") == 0);
+        metin_virgul_temizle(buf);
+        assert(strcmp(buf, "Deneme  Test") == 0);
+        assert(metin_icerir_turkce_duyarsiz("Ay\xc5\x9f" "e Kaya", "ayse") == 1);
+        assert(metin_esit_turkce_duyarsiz("\xc4\xb0stanbul", "istanbul") == 1);
+    }
 
     /* Eksik CSV dosyalarinda sistem cokmeden uyari bayraklarini set etmeli */
     sys = sistem_olustur("veri/yok_rota.csv", "veri/yok_kargo.csv");

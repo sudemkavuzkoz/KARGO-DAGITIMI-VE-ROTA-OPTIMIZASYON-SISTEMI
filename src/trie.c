@@ -1,41 +1,7 @@
 #include "trie.h"
 
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-static void metin_normalize_et(const char *girdi, char *cikti, size_t boyut) {
-    size_t i = 0;
-    size_t j = 0;
-
-    if (girdi == NULL || cikti == NULL || boyut == 0) {
-        if (cikti != NULL && boyut > 0) {
-            cikti[0] = '\0';
-        }
-        return;
-    }
-
-    while (girdi[i] != '\0' && j + 1 < boyut) {
-        unsigned char c = (unsigned char)girdi[i];
-        unsigned char next = (unsigned char)girdi[i + 1];
-
-        /* UTF-8 Turkce karakterleri ASCII esdegerine katla (duyarliligi arttir) */
-        if (c == 0xC3) {
-            if (next == 0x87 || next == 0xA7) { cikti[j++] = 'c'; i += 2; continue; }
-            if (next == 0x96 || next == 0xB6) { cikti[j++] = 'o'; i += 2; continue; }
-            if (next == 0x9C || next == 0xBC) { cikti[j++] = 'u'; i += 2; continue; }
-        } else if (c == 0xC4) {
-            if (next == 0x9E || next == 0x9F) { cikti[j++] = 'g'; i += 2; continue; }
-            if (next == 0xB0 || next == 0xB1) { cikti[j++] = 'i'; i += 2; continue; }
-        } else if (c == 0xC5) {
-            if (next == 0x9E || next == 0x9F) { cikti[j++] = 's'; i += 2; continue; }
-        }
-
-        cikti[j++] = (char)tolower(c);
-        i++;
-    }
-    cikti[j] = '\0';
-}
 
 static TrieDugum *trie_dugum_olustur(char karakter) {
     TrieDugum *d = (TrieDugum *)malloc(sizeof(TrieDugum));
@@ -119,7 +85,7 @@ int trie_ekle(Trie *t, const char *anahtar, Kargo *kargo) {
         return 0;
     }
 
-    metin_normalize_et(anahtar, norm, sizeof(norm));
+    metin_turkce_katla(anahtar, norm, sizeof(norm));
     if (norm[0] == '\0') {
         return 0;
     }
@@ -206,7 +172,7 @@ int trie_sil(Trie *t, const char *anahtar, const Kargo *kargo) {
     if (t == NULL || anahtar == NULL || kargo == NULL || anahtar[0] == '\0') {
         return 0;
     }
-    metin_normalize_et(anahtar, norm, sizeof(norm));
+    metin_turkce_katla(anahtar, norm, sizeof(norm));
     if (norm[0] == '\0') {
         return 0;
     }
@@ -250,7 +216,7 @@ size_t trie_on_ek_ara(const Trie *t, const char *on_ek, Kargo **sonuclar, size_t
         return 0;
     }
 
-    metin_normalize_et(on_ek, norm, sizeof(norm));
+    metin_turkce_katla(on_ek, norm, sizeof(norm));
     cur = t->kok;
     for (i = 0; norm[i] != '\0'; i++) {
         cur = cocuk_bul(cur, norm[i]);
